@@ -1,18 +1,26 @@
-import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.6';
-import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.6';
-import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.6';
+import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=5.0';
+import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=5.0';
+import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=5.0';
+import{isCloudConfigured,initializeCloudClient,ensureGradeIds,newGradeId,mergeResults,getCloudRows,sendCloudRows}from './cloud-sync.js?v=5.0';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
 let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
+const cloudDeletedKey='pqr_deleted_grades_v1',cloudOwnerKey='pqr_cloud_owner_v1';
+let deletedGrades=JSON.parse(localStorage.getItem(cloudDeletedKey)||'[]');
+let cloudClient=null,cloudUser=null,cloudBusy=false,cloudRerun=false,cloudTimer=null;
+const cleanId=ensureGradeIds(grades);grades=cleanId.grades;
+if(cleanId.changed)localStorage.setItem(gradeKey,JSON.stringify(grades));
 let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:'',readings:[],lastReadAt:0};
 let entry={version:null,answers:[],uncertain:[],source:null};
 function fmtPoint(n){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});}
-function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
+function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}
+function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
+function persistDeleted(){localStorage.setItem(cloudDeletedKey,JSON.stringify(deletedGrades))}
 function escapeHTML(s){return String(s||'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))}
 function notify(msg){const toast=$('toast');toast.textContent=msg;toast.style.display='block';clearTimeout(notify.timer);notify.timer=setTimeout(()=>toast.style.display='none',5400)}
 function handle(fn){return async e=>{try{await fn(e)}catch(err){console.error(err);notify('Erro: '+err.message)}}}
-function setTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===t));document.body.classList.toggle('correction-mode',t==='corrigir');if(t!=='corrigir'&&qrCamera.active)stopQrCamera();if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);}
+function setTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===t));document.body.classList.toggle('correction-mode',t==='corrigir');if(t!=='corrigir'&&qrCamera.active)stopQrCamera();if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);if(t==='resultados'&&cloudUser)void syncCloudNow();}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
 function syncSettings(){project.title=$('examTitle').value.trim()||'Avaliação sem título';project.teacher=$('teacher').value.trim();project.qCount=Number($('qCount').value);project.aCount=Number($('aCount').value);project.vCount=Number($('vCount').value);project.examValue=normalizeExamValue({examValue:$('examValue').value});project.shuffleChoices=$('shuffleChoices').checked;}
 function reflect(){project.examValue=normalizeExamValue(project);$('examTitle').value=project.title||'';$('teacher').value=project.teacher||'';$('qCount').value=project.qCount||20;$('aCount').value=project.aCount||4;$('vCount').value=project.vCount||4;$('examValue').value=project.examValue;$('scanExamValue').value=project.examValue;$('shuffleChoices').checked=Boolean(project.shuffleChoices);renderQuestions();renderVersions();renderGrades();if(entry.version)updateGradePreview()}
@@ -384,8 +392,9 @@ $('saveGrade').addEventListener('click',handle(async()=>{
   if(marked<version.questions.length&&!confirm(`${version.questions.length-marked} questão(ões) estão sem resposta. Salvar mesmo assim?`))return;
   const correct=responses.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
   const maxValue=normalizeExamValue(project);
-  const obj={examId:project.id,title:project.title,student:name,version:version.id,correct,total:version.questions.length,score:calculateGrade(correct,version.questions.length,maxValue),maxScore:maxValue,responses,date:new Date().toISOString()};
+  const obj={id:newGradeId(),examId:project.id,title:project.title,student:name,version:version.id,correct,total:version.questions.length,score:calculateGrade(correct,version.questions.length,maxValue),maxScore:maxValue,responses,date:new Date().toISOString()};
   grades.push(obj);persistGrades();renderGrades();
+  if(cloudUser)void syncCloudNow();
   resetQrEntry();
   notify(`${name}: ${correct}/${version.questions.length} acertos, nota ${fmtPoint(obj.score)} / ${fmtPoint(obj.maxScore)}. Registro salvo.`);
   qrMessage(`✓ Nota salva para ${name}: ${obj.score.toFixed(1)}. Enquadre o próximo cartão de respostas.`);
@@ -394,5 +403,117 @@ $('saveGrade').addEventListener('click',handle(async()=>{
 window.addEventListener('pagehide',stopQrCamera);
 function renderGrades(){const tr=$('gradesTable');if(!grades.length){tr.innerHTML='<tr><td colspan="5">Sem correções registradas.</td></tr>';return;}tr.innerHTML=grades.map(g=>`<tr><td>${escapeHTML(g.student)}</td><td>${escapeHTML(g.version)}</td><td>${g.correct}/${g.total}</td><td>${fmtPoint(g.score)} / ${fmtPoint(g.maxScore??10)}</td><td>${new Date(g.date).toLocaleString('pt-BR')}</td></tr>`).join('')}
 $('exportCSV').addEventListener('click',()=>{const hdr=['Avaliação','Aluno','Versão','Acertos','Total','Nota','Valor da prova','Data'],rows=grades.map(g=>[g.title,g.student,g.version,g.correct,g.total,fmtPoint(g.score),fmtPoint(g.maxScore??10),g.date]);const csv='\ufeff'+[hdr,...rows].map(r=>r.map(csvEscape).join(';')).join('\r\n');downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'Resultados_ProvaQR.csv')});
-$('clearGrades').addEventListener('click',()=>{if(!confirm(`Excluir as ${grades.length} correções deste aparelho? Exporte antes se necessário.`))return;grades=[];persistGrades();renderGrades()});
+$('clearGrades').addEventListener('click',handle(async()=>{
+  if(!grades.length)return;
+  const onCloud=Boolean(cloudUser);
+  if(onCloud){
+    const success=await syncCloudNow();
+    if(!success)throw Error('Não foi possível confirmar a nuvem. Confira a conexão e tente novamente antes de excluir notas.');
+  }
+  const text=onCloud?`Excluir definitivamente ${grades.length} notas deste aparelho E da nuvem? Elas também sumirão dos outros dispositivos quando sincronizarem. Exporte um CSV antes.`:`Excluir as ${grades.length} correções apenas deste aparelho? Exporte antes se necessário.`;
+  if(!confirm(text))return;
+  deletedGrades=[...new Set([...deletedGrades,...grades.map(g=>g.id)])];persistDeleted();
+  grades=[];persistGrades();renderGrades();
+  if(onCloud)await syncCloudNow();
+  notify('Resultados excluídos.');
+}));
+// ---- Nuvem ProvaQR v5 (opcional) ----
+function cloudStatus(message,state='neutral'){
+  const el=$('cloudStatus');if(el)el.textContent=message;
+  const flag=$('cloudBadge');if(flag){flag.textContent=state==='ok'?'Nuvem conectada':state==='error'?'Atenção':'Dados locais';flag.dataset.syncState=state;}
+}
+function cloudUi(){
+  const configured=isCloudConfigured();
+  $('cloudSetupInfo').hidden=configured;
+  $('cloudLoginForm').hidden=!configured||Boolean(cloudUser);
+  $('cloudConnected').hidden=!configured||!cloudUser;
+  if(cloudUser)$('cloudUserEmail').textContent=cloudUser.email||'Professor conectado';
+}
+function cloudOwnerOk(id){
+  const previous=localStorage.getItem(cloudOwnerKey);
+  if(previous&&previous!==id){
+    cloudStatus('Este aparelho tem registros associados a outra conta. Para evitar misturar notas, entre com a conta anterior.', 'error');
+    return false;
+  }
+  localStorage.setItem(cloudOwnerKey,id);
+  return true;
+}
+async function syncCloudNow(){
+  if(!cloudClient||!cloudUser)return false;
+  if(cloudBusy){cloudRerun=true;return false;}
+  if(!cloudOwnerOk(cloudUser.id))return false;
+  if(navigator.onLine===false){cloudStatus('Sem conexão: as notas continuam salvas no aparelho e serão enviadas quando a internet voltar.','error');return false;}
+  cloudBusy=true;
+  $('cloudSyncNow').disabled=true;
+  cloudStatus('Sincronizando resultados com a nuvem...');
+  try{
+    const rows=await getCloudRows(cloudClient);
+    const merge=mergeResults(grades,rows,deletedGrades);
+    grades=merge.grades;deletedGrades=merge.deletedIds;
+    persistGrades();persistDeleted();renderGrades();
+    if(merge.pending.length)await sendCloudRows(cloudClient,merge.pending,cloudUser.id);
+    cloudStatus(`✓ ${grades.length} nota(s) sincronizada(s) — ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}. Android e computador compartilham esta conta.`, 'ok');
+    return true;
+  }catch(err){
+    console.error('Sincronização ProvaQR',err);
+    cloudStatus(`Erro de sincronização: ${err.message||err}. Suas notas permanecem neste aparelho.`, 'error');
+    return false;
+  }finally{
+    cloudBusy=false;$('cloudSyncNow').disabled=false;
+    if(cloudRerun){cloudRerun=false;void syncCloudNow();}
+  }
+}
+async function showCloudSession(){
+  const {data,error}=await cloudClient.auth.getSession();
+  if(error)throw error;
+  cloudUser=data.session?.user||null;
+  cloudUi();
+  if(cloudUser){await syncCloudNow();}
+  else cloudStatus('A nuvem está preparada. Entre com a mesma conta no Android e no computador para compartilhar as notas.');
+}
+$('cloudLogin').addEventListener('click',handle(async()=>{
+  if(!cloudClient)throw Error('Configure o banco de dados antes de entrar.');
+  const email=$('cloudEmail').value.trim(),password=$('cloudPassword').value;
+  if(!email||!password)throw Error('Informe o e-mail e a senha do professor.');
+  $('cloudLogin').disabled=true;
+  try{
+    const {data,error}=await cloudClient.auth.signInWithPassword({email,password});
+    if(error)throw error;
+    cloudUser=data.user;
+    $('cloudPassword').value='';cloudUi();
+    if(cloudOwnerOk(cloudUser.id))await syncCloudNow();
+  }finally{$('cloudLogin').disabled=false;}
+}));
+$('cloudSignup').addEventListener('click',handle(async()=>{
+  if(!cloudClient)throw Error('Configure o banco de dados antes de criar uma conta.');
+  const email=$('cloudEmail').value.trim(),password=$('cloudPassword').value;
+  if(!email||password.length<8)throw Error('Informe seu e-mail e uma senha com pelo menos 8 caracteres.');
+  const {data,error}=await cloudClient.auth.signUp({email,password});
+  if(error)throw error;
+  $('cloudPassword').value='';
+  cloudUser=data.session?.user||null;
+  cloudUi();
+  if(cloudUser)await syncCloudNow();
+  else cloudStatus('Conta solicitada. Confira seu e-mail de confirmação; depois use Entrar.');
+}));
+$('cloudLogout').addEventListener('click',handle(async()=>{
+  if(!cloudClient)return;
+  const {error}=await cloudClient.auth.signOut();if(error)throw error;
+  cloudUser=null;cloudUi();cloudStatus('Conta desconectada. As notas locais foram preservadas.');
+}));
+$('cloudSyncNow').addEventListener('click',()=>void syncCloudNow());
+async function startCloud(){
+  if(!isCloudConfigured()){
+    cloudUi();cloudStatus('Sincronização ainda não configurada. Suas notas continuam no aparelho; veja as instruções de configuração abaixo.');return;
+  }
+  try{
+    cloudClient=initializeCloudClient();cloudUi();
+    await showCloudSession();
+    window.addEventListener('online',()=>void syncCloudNow());
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)void syncCloudNow();});
+    cloudTimer=setInterval(()=>{if(cloudUser&&!document.hidden)void syncCloudNow();},45000);
+  }catch(err){console.error(err);cloudStatus(`A nuvem não iniciou: ${err.message}`,'error');}
+}
+void startCloud();
+
 reflect();const desiredTab=location.hash.slice(1);if(['criar','versoes','corrigir','resultados'].includes(desiredTab))setTab(desiredTab);else if(matchMedia('(max-width:600px)').matches&&project.versions?.length)setTab('corrigir');if(!project.questions.length)notify('Para começar, clique em “Carregar demonstração (6 questões)” ou importe sua atividade.');

@@ -55,3 +55,6 @@
 
 /* v4.6: confirmar respostas realmente em branco, sem forçar a escolha de letra. */
 .quick-blank{border:1px solid #e0b851;background:#fff8e6;color:#855100;border-radius:8px;padding:6px 10px;margin-top:7px;font-size:12px;font-weight:750;width:100%;cursor:pointer;}
+
+/* ProvaQR v5 — conta e sincronização */
+.cloud-panel{border-color:#c6e6df}.cloud-panel .section-header{align-items:center;flex-wrap:wrap}.cloud-panel .section-header h2{margin:0 0 7px}.cloud-panel .section-header p{margin:0 0 10px}.cloud-login-fields{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}.cloud-login-fields label{min-width:0}.cloud-login .tools{margin-bottom:0}.cloud-setup{padding-top:2px}.cloud-panel [data-sync-state="ok"]{background:#e6f6f1;color:#146753}.cloud-panel [data-sync-state="error"]{background:#fff4e1;color:#935000}.cloud-panel #cloudStatus{margin-bottom:9px}.cloud-panel code{font-size:12px}.cloud-panel #cloudConnected .tools{margin-bottom:4px}@media(max-width:620px){.cloud-login-fields{grid-template-columns:1fr}.cloud-panel .tools .btn{flex:1}}

@@ -5,14 +5,15 @@
  <title>ProvaQR — Avaliações e correção pelo celular</title>
  <meta name="theme-color" content="#0f172a"/>
  <link rel="manifest" href="manifest.webmanifest"/>
- <link rel="stylesheet" href="styles.css?v=4.1"/>
+ <link rel="stylesheet" href="styles.css?v=5.0"/>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" onerror="var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';document.head.appendChild(f)"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s)"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
- <script type="module" src="app.js?v=4.6"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script type="module" src="app.js?v=5.0"></script>
 </head>
 <body>
 <header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 4.4 · diagnóstico do QR</span><span>PC + Android</span></div></div></header>
@@ -48,7 +49,7 @@
      <div>
        <div class="card qr-scan-card">
          <label class="grade-value-field">Valor da prova (pontos)<input id="scanExamValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal" aria-label="Valor máximo da avaliação"/><span class="help">Ex.: 5, 8, 10 ou 20 pontos. Pode alterar sem reimprimir as provas.</span></label>
-         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v4.6</small></h2><span class="count">QR + bolinhas</span></div>
+         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v5.0</small></h2><span class="count">QR + bolinhas</span></div>
          <p class="sub">Enquadre <b>o quadro de respostas inteiro (40% da A4)</b>, incluindo o QR e os quatro quadradinhos pretos. A câmera identifica o modelo e lê todas as alternativas pelo visor da câmera — <b>sem fotografar nem gravar</b>.</p>
          <button id="startQrCamera" class="btn primary wide" type="button">📷 Iniciar correção automática</button>
          <div id="qrCameraBox" class="qr-camera" hidden>
@@ -95,8 +96,24 @@
      </aside>
    </div>
  </section>
- <section id="resultados" class="panel"><div class="card"><div class="section-header"><h2>Notas registradas neste aparelho</h2><div class="tools"><button id="exportCSV" class="btn secondary">Exportar CSV</button><button id="clearGrades" class="btn warning">Limpar notas</button></div></div><p class="sub">Dados salvos somente neste navegador. Exporte periodicamente para evitar perda de registros.</p><div class="table-scroll"><table><thead><tr><th>Estudante</th><th>Modelo</th><th>Acertos</th><th>Nota / valor da prova</th><th>Registrado em</th></tr></thead><tbody id="gradesTable"><tr><td colspan="5">Sem correções registradas.</td></tr></tbody></table></div></div></section>
- <footer><p>ProvaQR · Projeto independente para uso pedagógico · Dados armazenados localmente · <strong>Teste a leitura antes de usar as notas oficialmente.</strong></p></footer>
+ <section id="resultados" class="panel">
+  <div class="card cloud-panel">
+    <div class="section-header"><div><h2>Sincronização de resultados</h2><p class="sub">A mesma conta permite ver as notas no Android e no computador.</p></div><span id="cloudBadge" class="pill">Dados locais</span></div>
+    <p id="cloudStatus" role="status" aria-live="polite" class="notice">Verificando a nuvem...</p>
+    <div id="cloudSetupInfo" class="cloud-setup" hidden><p class="help">Para ativar a sincronização automática, configure o <b>Supabase</b> uma única vez. Siga o arquivo <code>GUIA_NUVEM.md</code> incluído no pacote v5. O GitHub Pages não é um banco de dados.</p></div>
+    <div id="cloudLoginForm" class="cloud-login" hidden>
+      <div class="cloud-login-fields"><label>E-mail do professor<input type="email" id="cloudEmail" autocomplete="username" placeholder="seu@email.com"/></label><label>Senha da nuvem<input type="password" id="cloudPassword" autocomplete="current-password" placeholder="Sua senha da nuvem"/></label></div>
+      <div class="tools"><button id="cloudLogin" class="btn primary" type="button">Entrar e sincronizar</button><button id="cloudSignup" class="btn secondary" type="button">Criar conta</button></div>
+      <p class="help">Use o mesmo e-mail e a mesma senha nos dois aparelhos. Nunca coloque sua senha no GitHub.</p>
+    </div>
+    <div id="cloudConnected" hidden>
+      <p class="help">Conta: <strong id="cloudUserEmail"></strong></p>
+      <div class="tools"><button id="cloudSyncNow" class="btn primary" type="button">Sincronizar agora</button><button id="cloudLogout" class="btn secondary" type="button">Sair da conta</button></div>
+      <p class="help">As notas antigas deste aparelho serão enviadas na primeira sincronização. Sem internet, a correção continua local e tenta enviar quando a conexão voltar.</p>
+    </div>
+  </div>
+  <div class="card"><div class="section-header"><h2>Resultados das avaliações</h2><div class="tools"><button id="exportCSV" class="btn secondary">Exportar CSV</button><button id="clearGrades" class="btn warning">Limpar notas</button></div></div><p class="sub">Sem uma conta conectada, os resultados permanecem neste aparelho. Com a nuvem ativa, os resultados aparecem nos dispositivos que usarem a mesma conta. Exporte um CSV periodicamente como cópia de segurança.</p><div class="table-scroll"><table><thead><tr><th>Estudante</th><th>Modelo</th><th>Acertos</th><th>Nota / valor da prova</th><th>Registrado em</th></tr></thead><tbody id="gradesTable"><tr><td colspan="5">Sem correções registradas.</td></tr></tbody></table></div></div></section>
+ <footer><p>ProvaQR · Projeto independente para uso pedagógico · Dados locais, com sincronização opcional em nuvem · <strong>Teste a leitura antes de usar as notas oficialmente.</strong></p></footer>
 </main>
 <div id="qrHidden" aria-hidden="true" style="position:absolute;left:-9999px;top:0"></div>
 <div id="toast" role="status" aria-live="polite"></div>
