@@ -1,843 +1,127 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    
-    <!-- BLOQUEIO DE BUSCADORES -->
-    <meta name="robots" content="noindex, nofollow">
-    <meta name="googlebot" content="noindex, nofollow">
-    
-    <!-- CONFIGURAÇÕES PWA (APLICATIVO DE CELULAR) -->
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="theme-color" content="#1e3a8a">
-    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/330/330869.png">
-    <link rel="manifest" href='data:application/manifest+json,{"name":"Rendimento Escolar","short_name":"Notas","display":"standalone"}'>
-
-    <title>Sistema Acadêmico Confidencial</title>
-    
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    
-    <style>
-        body { background-color: #f3f4f6; }
-        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
-        .fade-enter-from, .fade-leave-to { opacity: 0; }
-        input[type="number"], input[type="text"], input[type="date"] { text-align: center; }
-        input[type="number"]::-webkit-inner-spin-button, 
-        input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-        .table-header { background-color: #1e293b; color: white; text-align: center; font-size: 0.9rem; font-weight: bold; }
-        .cell-nota { cursor: pointer; transition: background-color 0.2s; font-weight: bold; color: #1d4ed8; }
-        .cell-nota:hover { background-color: #dbeafe; }
-        .nome-aluno { min-width: 250px; text-align: left !important; }
-        .horario-input { width: 100%; border: none; background: transparent; text-align: center; outline: none; }
-        .horario-input:focus { background-color: #e0f2fe; }
-    </style>
+ <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+ <title>ProvaQR — Avaliações e correção pelo celular</title>
+ <meta name="theme-color" content="#0f172a"/>
+ <link rel="manifest" href="manifest.webmanifest"/>
+ <link rel="stylesheet" href="styles.css?v=5.0"/>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" onerror="var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';document.head.appendChild(f)"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s)"></script>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script type="module" src="app.js?v=5.2"></script>
 </head>
 <body>
-    <div id="app" class="min-h-screen">
-        
-        <header v-if="usuarioLogado" class="bg-blue-900 text-white shadow-lg py-6">
-            <div class="container mx-auto px-4 flex justify-between items-center">
-                <h1 class="text-4xl font-extrabold tracking-tight">RENDIMENTO ESCOLAR</h1>
-                <div class="space-x-4 flex items-center">
-                    <span v-if="statusSalvamento" class="text-sm text-green-300 font-bold mr-4"><i class="fa-solid fa-cloud-arrow-up mr-1"></i> {{ statusSalvamento }}</span>
-                    <button v-if="view === 'turma'" @click="voltarHome" class="bg-blue-700 hover:bg-blue-600 px-4 py-2 rounded shadow transition">
-                        <i class="fa-solid fa-house mr-2"></i> Início
-                    </button>
-                    <button @click="fazerLogout" class="bg-red-600 hover:bg-red-500 px-4 py-2 rounded shadow transition">
-                        <i class="fa-solid fa-right-from-bracket mr-1"></i> Sair
-                    </button>
-                </div>
-            </div>
-        </header>
-
-        <main class="container mx-auto px-4 py-8">
-            <transition name="fade" mode="out-in">
-                
-                <div v-if="view === 'login'" key="login" class="flex justify-center items-center h-[70vh]">
-                    <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-md border-t-8 border-gray-900">
-                        <div class="text-center mb-8">
-                            <i class="fa-solid fa-lock text-5xl text-gray-800 mb-2"></i>
-                            <h2 class="text-2xl font-black text-gray-800">Acesso Restrito</h2>
-                            <p class="text-gray-500 text-sm mt-1">Ambiente Confidencial de Notas</p>
-                        </div>
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-sm font-bold text-gray-700 mb-1">E-mail</label>
-                                <input v-model="formLogin.email" type="email" class="w-full border rounded p-3 text-left focus:ring-blue-500 bg-gray-50" placeholder="seu-email@exemplo.com">
-                            </div>
-                            <div>
-                                <label class="block text-sm font-bold text-gray-700 mb-1">Senha</label>
-                                <input v-model="formLogin.senha" type="password" class="w-full border rounded p-3 text-left focus:ring-blue-500 bg-gray-50" placeholder="••••••••" @keyup.enter="fazerLogin">
-                            </div>
-                            <button @click="fazerLogin" :disabled="carregandoLogin" class="w-full bg-gray-900 text-white font-bold py-3 rounded hover:bg-gray-800 transition shadow-lg mt-4 disabled:opacity-50">
-                                <i v-if="carregandoLogin" class="fa-solid fa-spinner fa-spin mr-2"></i>
-                                {{ carregandoLogin ? 'Autenticando...' : 'Entrar no Sistema' }}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <div v-else-if="view === 'carregando'" key="carregando" class="flex flex-col justify-center items-center h-[50vh]">
-                    <i class="fa-solid fa-cloud-arrow-down text-6xl text-blue-600 mb-4 fa-bounce"></i>
-                    <h2 class="text-2xl font-bold text-gray-700">Sincronizando com a Nuvem...</h2>
-                    <p class="text-gray-500">Buscando seus dados protegidos.</p>
-                </div>
-
-                <div v-else-if="view === 'home'" key="home">
-                    
-                    <div class="bg-gray-800 text-white rounded-xl shadow-md p-4 mb-4 flex justify-between items-center">
-                        <div>
-                            <h3 class="font-bold"><i class="fa-solid fa-hard-drive mr-2"></i> Gerenciamento do Sistema</h3>
-                            <p class="text-sm text-gray-300">Seus dados são salvos na nuvem automaticamente, mas você pode baixar uma cópia local.</p>
-                        </div>
-                        <div class="flex gap-2">
-                            <label class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded shadow cursor-pointer text-sm font-bold">
-                                <i class="fa-solid fa-upload mr-1"></i> Restaurar Cópia Local
-                                <input type="file" accept=".json" class="hidden" @change="carregarBackup">
-                            </label>
-                            <button @click="salvarBackupPC" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded shadow text-sm font-bold">
-                                <i class="fa-solid fa-download mr-1"></i> Baixar Cópia Física
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="bg-white rounded-xl shadow-md p-6 mb-8 border-t-4 border-blue-500">
-                        <h2 class="text-xl font-bold text-gray-700 mb-4"><i class="fa-solid fa-cogs mr-2"></i> Configurações do Professor</h2>
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div>
-                                <label class="block text-sm font-medium text-gray-600">Escola / Instituição</label>
-                                <input v-model="config.escola" type="text" class="mt-1 w-full rounded-md border-gray-300 shadow-sm border p-2 text-left">
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-gray-600">Professor(a)</label>
-                                <input v-model="config.professor" type="text" class="mt-1 w-full rounded-md border-gray-300 shadow-sm border p-2 text-left">
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="bg-white rounded-xl shadow-md p-6">
-                        <div class="flex justify-between items-center mb-6">
-                            <h2 class="text-2xl font-bold text-gray-700"><i class="fa-solid fa-users-rectangle mr-2"></i> Minhas Turmas</h2>
-                            <button @click="abrirModalNovaTurma" class="bg-green-600 hover:bg-green-500 text-white px-4 py-2 rounded shadow transition">
-                                <i class="fa-solid fa-plus mr-1"></i> Cadastrar Turma
-                            </button>
-                        </div>
-                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            <div v-for="(turma, index) in turmas" :key="index" 
-                                 class="border rounded-lg p-5 hover:shadow-lg transition cursor-pointer bg-slate-50 flex flex-col justify-between border-l-4 border-indigo-500"
-                                 @click="abrirTurma(index)">
-                                <div>
-                                    <h3 class="text-xl font-bold text-blue-800">{{ turma.nome }}</h3>
-                                    <p class="text-md text-indigo-700 font-bold mt-1"><i class="fa-solid fa-book-bookmark"></i> {{ turma.disciplina }}</p>
-                                    <p class="text-sm text-gray-600 mt-2 font-medium">Turno: {{ turma.turno }} | Ano: {{ turma.ano }}</p>
-                                    <p class="text-sm text-gray-500 mt-1"><i class="fa-solid fa-user-graduate"></i> Alunos: {{ turma.alunos.length }}</p>
-                                </div>
-                                <div class="mt-4 flex justify-end gap-3">
-                                    <button @click.stop="abrirModalEditarTurma(index)" class="text-blue-500 hover:text-blue-700" title="Editar Turma">
-                                        <i class="fa-solid fa-pen-to-square"></i>
-                                    </button>
-                                    <button @click.stop="excluirTurma(index)" class="text-red-500 hover:text-red-700" title="Excluir">
-                                        <i class="fa-solid fa-trash"></i>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                        <div v-if="turmas.length === 0" class="text-center py-8 text-gray-500 font-medium">
-                            <i class="fa-solid fa-folder-open text-4xl mb-3 opacity-50"></i><br>
-                            Nenhuma turma cadastrada na nuvem.
-                        </div>
-                    </div>
-                </div>
-
-                <div v-else-if="view === 'turma'" key="turma">
-                    
-                    <div class="bg-white rounded-xl shadow-md p-6 mb-6 border-t-4 border-indigo-500">
-                        <div class="flex flex-col md:flex-row justify-between items-center mb-6">
-                            <div>
-                                <h2 class="text-3xl font-bold text-gray-800">{{ turmaAtual.nome }}</h2>
-                                <p class="text-indigo-700 font-bold text-lg"><i class="fa-solid fa-book-bookmark"></i> {{ turmaAtual.disciplina }}</p>
-                                <p class="text-gray-600 font-medium">Turno: {{ turmaAtual.turno }} | Ano: {{ turmaAtual.ano }}</p>
-                            </div>
-                            <button @click="toggleHorarios" class="bg-gray-800 text-white hover:bg-gray-700 px-4 py-2 rounded font-medium h-10 mt-4 md:mt-0 shadow">
-                                <i class="fa-regular fa-calendar-days mr-1"></i> Horários
-                            </button>
-                        </div>
-
-                        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-                            <div class="flex flex-wrap justify-center gap-4 mb-4">
-                                <button @click="abrirModalImportacao" class="bg-blue-100 text-blue-800 border border-blue-300 hover:bg-blue-200 px-6 py-2 rounded font-bold shadow-sm">
-                                    <i class="fa-solid fa-file-import mr-1"></i> IMPORTAR
-                                </button>
-                                <button @click="addAluno" class="bg-blue-600 text-white hover:bg-blue-500 px-6 py-2 rounded font-bold shadow-sm">
-                                    <i class="fa-solid fa-user-plus mr-1"></i> INCLUIR ALUNO
-                                </button>
-                                <button @click="abrirModalOpcoes('exportar')" class="bg-emerald-600 text-white hover:bg-emerald-500 px-6 py-2 rounded font-bold shadow-sm">
-                                    <i class="fa-solid fa-download mr-1"></i> EXPORTAR
-                                </button>
-                                <button @click="abrirModalOpcoes('email')" class="bg-purple-600 text-white hover:bg-purple-500 px-6 py-2 rounded font-bold shadow-sm">
-                                    <i class="fa-solid fa-paper-plane mr-1"></i> ENVIAR
-                                </button>
-                            </div>
-                            <div class="flex justify-center border-t border-blue-200 pt-4">
-                                <button @click="modalConteudos = true" class="bg-indigo-600 text-white hover:bg-indigo-500 px-10 py-3 rounded-full font-extrabold shadow-md transform hover:scale-105 transition">
-                                    <i class="fa-solid fa-book-open mr-2"></i> ANOTAR CONTEÚDOS
-                                </button>
-                            </div>
-                        </div>
-
-                        <div v-if="mostrarHorarios" class="p-4 border rounded bg-gray-50 mb-4">
-                            <h3 class="font-bold text-gray-700 mb-2">Quadro de Horários</h3>
-                            <table class="w-full text-sm border-collapse border border-gray-300 bg-white">
-                                <thead>
-                                    <tr class="bg-gray-200 text-gray-700">
-                                        <th class="border p-2 w-16">Aula</th>
-                                        <th class="border p-2">Segunda</th>
-                                        <th class="border p-2">Terça</th>
-                                        <th class="border p-2">Quarta</th>
-                                        <th class="border p-2">Quinta</th>
-                                        <th class="border p-2">Sexta</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="(linha, hIndex) in turmaAtual.horarios" :key="hIndex">
-                                        <td class="border p-1 text-center font-bold bg-gray-100">{{ hIndex + 1 }}º</td>
-                                        <td class="border p-0"><input v-model="linha.seg" class="horario-input p-2 text-center" type="text"></td>
-                                        <td class="border p-0"><input v-model="linha.ter" class="horario-input p-2 text-center" type="text"></td>
-                                        <td class="border p-0"><input v-model="linha.qua" class="horario-input p-2 text-center" type="text"></td>
-                                        <td class="border p-0"><input v-model="linha.qui" class="horario-input p-2 text-center" type="text"></td>
-                                        <td class="border p-0"><input v-model="linha.sex" class="horario-input p-2 text-center" type="text"></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="bg-white rounded-xl shadow-md overflow-hidden">
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-center border-collapse">
-                                <thead>
-                                    <tr>
-                                        <th class="table-header p-3 border border-gray-600 w-12">Nº</th>
-                                        <th class="table-header p-3 border border-gray-600 nome-aluno">Nome do Aluno</th>
-                                        <th class="table-header p-3 border border-gray-600 bg-blue-800" title="Clique para lançar">I Unidade</th>
-                                        <th class="table-header p-3 border border-gray-600 bg-blue-700" title="Clique para lançar">II Unidade</th>
-                                        <th class="table-header p-3 border border-gray-600 bg-blue-800" title="Clique para lançar">III Unidade</th>
-                                        <th class="table-header p-3 border border-gray-600 bg-gray-800">Total Pontos</th>
-                                        <th class="table-header p-3 border border-gray-600 bg-gray-900 text-lg">Média Final</th>
-                                        <th class="table-header p-3 border border-gray-600">Situação</th>
-                                        <th class="table-header p-3 border border-gray-600 bg-orange-700">Recuperação</th>
-                                        <th class="table-header p-3 border border-gray-600">Situação Final</th>
-                                        <th class="table-header p-3 border border-gray-600">Ação</th>
-                                        <th class="table-header p-2 border border-gray-600 bg-red-900"><i class="fa-solid fa-trash"></i></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="(aluno, aIndex) in turmaAtual.alunos" :key="aIndex" class="hover:bg-gray-100 border-b transition-colors" :class="aIndex % 2 === 0 ? 'bg-white' : 'bg-gray-50'">
-                                        <td class="p-2 border font-bold text-gray-500">{{ aIndex + 1 }}</td>
-                                        <td class="p-2 border nome-aluno">
-                                            <input v-model="aluno.nome" @blur="ordenarAlunos" type="text" class="w-full bg-transparent border-b border-dashed focus:outline-none focus:border-blue-500 !text-left font-medium text-gray-800" style="text-align: left;">
-                                        </td>
-                                        
-                                        <td class="border p-2 cell-nota bg-blue-50/50" @click="abrirLancamento(aluno, 'u1', 'I Unidade')">{{ calcularRU(aluno.u1) }}</td>
-                                        <td class="border p-2 cell-nota bg-blue-100/50" @click="abrirLancamento(aluno, 'u2', 'II Unidade')">{{ calcularRU(aluno.u2) }}</td>
-                                        <td class="border p-2 cell-nota bg-blue-50/50" @click="abrirLancamento(aluno, 'u3', 'III Unidade')">{{ calcularRU(aluno.u3) }}</td>
-
-                                        <td class="border p-2 font-bold bg-gray-200/50 text-gray-700">{{ calcularTotal(aluno) }}</td>
-                                        <td class="border p-2 font-black bg-gray-300/50 text-black text-lg">{{ calcularMedia(aluno) }}</td>
-                                        
-                                        <td class="p-2 border font-bold text-sm" :class="obterSituacao(aluno) === 'Aprovado' ? 'text-green-600' : 'text-red-600'">{{ obterSituacao(aluno) }}</td>
-                                        <td class="p-2 border bg-orange-50/50">
-                                            <input v-if="obterSituacao(aluno) === 'Recuperação'" v-model.number="aluno.recuperacao" type="number" step="0.1" min="0" class="bg-white border rounded w-16 p-1 text-center font-bold text-orange-700">
-                                            <span v-else class="text-gray-400">-</span>
-                                        </td>
-                                        <td class="p-2 border font-bold text-sm" :class="obterSituacaoFinal(aluno) === 'Aprovado' ? 'text-green-600' : (obterSituacaoFinal(aluno) === 'Reprovado' ? 'text-red-600' : 'text-gray-400')">{{ obterSituacaoFinal(aluno) }}</td>
-                                        <td class="p-2 border">
-                                            <input v-model="aluno.acao" type="text" maxlength="5" class="w-16 bg-transparent border-b-2 border-gray-300 focus:border-blue-600 outline-none text-center font-bold text-gray-700 uppercase">
-                                        </td>
-                                        <td class="p-2 border bg-red-50">
-                                            <button @click="removerAluno(aIndex)" class="text-red-500 hover:text-red-700"><i class="fa-solid fa-xmark font-bold"></i></button>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                            <div v-if="turmaAtual.alunos.length === 0" class="p-8 text-center text-gray-500">Nenhum aluno nesta turma.</div>
-                        </div>
-                    </div>
-                </div>
-            </transition>
-        </main>
-
-        <!-- MODAIS DE OPERAÇÃO -->
-        <div v-if="modalTurma" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
-            <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-md border-t-8 border-green-600">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-xl font-bold text-gray-800">
-                        {{ editandoIndex !== null ? 'Editar Turma' : 'Cadastrar Nova Turma' }}
-                    </h3>
-                    <button @click="modalTurma = false" class="text-gray-500 hover:text-red-500 text-2xl"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                <div class="space-y-4">
-                    <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-1">Nome da Turma</label>
-                        <input v-model="formTurma.nome" type="text" placeholder="Ex: 9º Ano A" class="w-full border rounded p-2 focus:ring-green-500 text-left">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-1">Disciplina Desta Turma</label>
-                        <input v-model="formTurma.disciplina" type="text" placeholder="Ex: Matemática" class="w-full border rounded p-2 focus:ring-green-500 text-left bg-indigo-50">
-                    </div>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-sm font-bold text-gray-700 mb-1">Turno</label>
-                            <select v-model="formTurma.turno" class="w-full border rounded p-2 focus:ring-green-500 bg-white">
-                                <option value="Matutino">Matutino</option>
-                                <option value="Vespertino">Vespertino</option>
-                                <option value="Noturno">Noturno</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="block text-sm font-bold text-gray-700 mb-1">Ano</label>
-                            <input v-model="formTurma.ano" type="number" class="w-full border rounded p-2 focus:ring-green-500 text-left">
-                        </div>
-                    </div>
-                </div>
-                <div class="mt-6 flex justify-end gap-2">
-                    <button @click="modalTurma = false" class="px-4 py-2 text-gray-600 border rounded hover:bg-gray-100">Cancelar</button>
-                    <button @click="salvarTurma" class="px-4 py-2 bg-green-600 text-white font-bold rounded hover:bg-green-700">Salvar</button>
-                </div>
-            </div>
-        </div>
-
-        <div v-if="modalImportacao" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div class="bg-white rounded-lg p-6 w-full max-w-lg">
-                <h3 class="text-xl font-bold mb-4">Importar Lista de Alunos</h3>
-                <p class="text-sm text-gray-600 mb-2">Cole os nomes (um por linha):</p>
-                <textarea v-model="textoImportacao" rows="8" class="w-full border rounded p-2"></textarea>
-                <div class="mt-4 flex justify-end gap-2">
-                    <button @click="modalImportacao = false" class="px-4 py-2 text-gray-600 border rounded">Cancelar</button>
-                    <button @click="processarImportacao" class="px-4 py-2 bg-blue-600 text-white rounded">Importar</button>
-                </div>
-            </div>
-        </div>
-
-        <div v-if="modalConteudos" class="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4">
-            <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-                <div class="p-4 bg-indigo-700 text-white rounded-t-xl flex justify-between items-center">
-                    <h3 class="text-2xl font-bold"><i class="fa-solid fa-book mr-2"></i> Registro de Conteúdos - {{ turmaAtual.nome }}</h3>
-                    <button @click="modalConteudos = false" class="text-indigo-200 hover:text-white text-2xl"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                
-                <div class="bg-indigo-50 border-b border-indigo-200 p-3 flex justify-between items-center flex-wrap gap-2">
-                    <span class="text-sm font-bold text-indigo-900">Exportar/Enviar este registro:</span>
-                    <div class="flex gap-2">
-                        <button @click="exportarConteudos('pdf')" class="bg-red-600 text-white hover:bg-red-500 px-3 py-1.5 rounded text-sm font-bold"><i class="fa-solid fa-file-pdf mr-1"></i> PDF</button>
-                        <button @click="exportarConteudos('docx')" class="bg-blue-600 text-white hover:bg-blue-500 px-3 py-1.5 rounded text-sm font-bold"><i class="fa-solid fa-file-word mr-1"></i> DOCX</button>
-                        <button @click="exportarConteudos('xlsx')" class="bg-emerald-600 text-white hover:bg-emerald-500 px-3 py-1.5 rounded text-sm font-bold"><i class="fa-solid fa-file-excel mr-1"></i> XLSX</button>
-                        <button @click="enviarConteudosEmail" class="bg-purple-600 text-white hover:bg-purple-500 px-3 py-1.5 rounded text-sm font-bold"><i class="fa-solid fa-envelope mr-1"></i> Enviar</button>
-                    </div>
-                </div>
-                
-                <div class="p-4 flex-grow overflow-auto bg-gray-50">
-                    <table class="w-full text-left border-collapse bg-white shadow-sm rounded">
-                        <thead>
-                            <tr class="bg-gray-800 text-white text-sm">
-                                <th class="p-3 border">Data</th>
-                                <th class="p-3 border">Conteúdos Trabalhados</th>
-                                <th class="p-3 border w-32 text-center">Nº de Aulas</th>
-                                <th class="p-3 border w-16 text-center"><i class="fa-solid fa-trash"></i></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <template v-for="(cont, index) in conteudosOrdenados" :key="cont.id">
-                                <tr v-if="deveExibirDivisaoMes(index)" class="bg-indigo-100 border-y-2 border-indigo-300">
-                                    <td colspan="4" class="p-2 text-center font-bold text-indigo-900 uppercase tracking-widest text-sm">
-                                        MÊS DE {{ obterNomeMesSimples(cont.data) }}
-                                    </td>
-                                </tr>
-                                <tr class="hover:bg-indigo-50 border-b">
-                                    <td class="p-2 border align-top">
-                                        <input type="date" v-model="cont.data" @change="salvarDados" class="w-full p-2 border rounded focus:ring-indigo-500">
-                                    </td>
-                                    <td class="p-2 border">
-                                        <textarea v-model="cont.assunto" @change="salvarDados" rows="2" class="w-full p-2 border rounded resize-none focus:ring-indigo-500"></textarea>
-                                    </td>
-                                    <td class="p-2 border align-top">
-                                        <input type="number" v-model="cont.aulas" @change="salvarDados" min="1" class="w-full p-2 border rounded focus:ring-indigo-500 text-center">
-                                    </td>
-                                    <td class="p-2 border text-center align-top pt-4">
-                                        <button @click="removerConteudo(cont.id)" class="text-red-500 hover:text-red-700"><i class="fa-solid fa-trash-can"></i></button>
-                                    </td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                    <div class="mt-6 flex justify-center">
-                        <button @click="addConteudo" class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2 rounded-full font-bold shadow transition">
-                            <i class="fa-solid fa-plus mr-1"></i> Adicionar Nova Linha
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div v-if="modalLancamento" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
-            <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-lg border-t-8 border-blue-600">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-xl font-bold text-gray-800">Lançar Notas: {{ nomeUnidadeAtiva }}</h3>
-                    <button @click="modalLancamento = false" class="text-gray-500 hover:text-red-500 text-2xl"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                <p class="text-gray-600 mb-6 font-medium">Aluno(a): <span class="text-blue-700 font-bold text-lg">{{ alunoAtivo.nome }}</span></p>
-                
-                <div class="grid grid-cols-2 gap-4">
-                    <div class="bg-gray-50 p-3 rounded border">
-                        <label class="block text-sm font-bold text-gray-700 mb-1">1ª Atividade</label>
-                        <input v-model.number="alunoAtivo[unidadeAtiva].a1" type="number" step="0.1" class="w-full border rounded p-2 text-lg font-bold text-blue-800 text-center">
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded border">
-                        <label class="block text-sm font-bold text-gray-700 mb-1">2ª Atividade</label>
-                        <input v-model.number="alunoAtivo[unidadeAtiva].a2" type="number" step="0.1" class="w-full border rounded p-2 text-lg font-bold text-blue-800 text-center">
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded border">
-                        <label class="block text-sm font-bold text-gray-700 mb-1">3ª Atividade</label>
-                        <input v-model.number="alunoAtivo[unidadeAtiva].a3" type="number" step="0.1" class="w-full border rounded p-2 text-lg font-bold text-blue-800 text-center">
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded border">
-                        <label class="block text-sm font-bold text-gray-700 mb-1">Qualitativa</label>
-                        <input v-model.number="alunoAtivo[unidadeAtiva].q" type="number" step="0.1" class="w-full border rounded p-2 text-lg font-bold text-blue-800 text-center">
-                    </div>
-                    <div class="bg-blue-100 p-3 rounded border-blue-300 border-2 col-span-2 flex justify-between items-center">
-                        <div class="w-1/2 pr-2">
-                            <label class="block text-sm font-bold text-blue-900 mb-1">Prova</label>
-                            <input v-model.number="alunoAtivo[unidadeAtiva].p" type="number" step="0.1" class="w-full border rounded p-2 text-lg font-bold text-blue-900 text-center">
-                        </div>
-                        <div class="w-1/2 text-right">
-                            <span class="block text-sm font-bold text-gray-600 uppercase">Resultado (RU)</span>
-                            <span class="text-4xl font-black text-blue-800">{{ calcularRU(alunoAtivo[unidadeAtiva]) }}</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="mt-6">
-                    <button @click="modalLancamento = false" class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 shadow-lg">Salvar e Fechar</button>
-                </div>
-            </div>
-        </div>
-
-        <div v-if="modalAcaoAtual" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div class="bg-white rounded-lg p-6 w-full max-w-lg">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-xl font-bold">
-                        {{ modalAcaoAtual === 'exportar' ? 'Exportar Planilha de Notas' : 'Enviar Notas por E-mail' }}
-                    </h3>
-                    <button @click="fecharModalOpcoes" class="text-gray-500 hover:text-red-500"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-
-                <div class="grid grid-cols-2 gap-4 mb-4">
-                    <div v-if="modalAcaoAtual === 'exportar'">
-                        <label class="block text-sm font-medium mb-1">Formato</label>
-                        <select v-model="formatoExportacao" class="w-full border rounded p-2 bg-gray-50">
-                            <option value="pdf">PDF (.pdf)</option>
-                            <option value="xlsx">Excel Sem Cores (.xlsx)</option>
-                            <option value="xls">Excel Com Cores (.xls)</option>
-                            <option value="docx">Word (.docx)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium mb-1">Orientação da Folha</label>
-                        <select v-model="orientacao" class="w-full border rounded p-2 bg-gray-50">
-                            <option value="landscape">Paisagem (Deitada)</option>
-                            <option value="portrait">Retrato (Em pé)</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div v-if="modalAcaoAtual === 'email'" class="mb-4">
-                    <label class="block text-sm font-medium mb-1">E-mail do Destinatário</label>
-                    <input v-model="emailDestino" type="email" class="w-full border rounded p-2 bg-gray-50" placeholder="coordenacao@escola.com">
-                </div>
-
-                <div class="mb-4 p-3 border rounded bg-gray-50">
-                    <label class="block text-sm font-bold mb-2 text-gray-700">Selecione as colunas para incluir:</label>
-                    <div class="grid grid-cols-2 gap-3">
-                        <label v-for="col in listaColunas" :key="col.id" class="flex items-center space-x-2 cursor-pointer">
-                            <input type="checkbox" v-model="col.selecionada" class="w-4 h-4 text-blue-600 rounded">
-                            <span class="text-sm font-medium">{{ col.label }}</span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="mt-6 flex justify-end gap-2">
-                    <button @click="fecharModalOpcoes" class="px-4 py-2 text-gray-600 border rounded hover:bg-gray-100">Cancelar</button>
-                    <button v-if="modalAcaoAtual === 'exportar'" @click="executarExportacaoNotas" class="px-4 py-2 bg-emerald-600 text-white rounded hover:bg-emerald-700 font-bold">Gerar Arquivo</button>
-                    <button v-if="modalAcaoAtual === 'email'" @click="executarEmailNotas" class="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 font-bold">Abrir E-mail</button>
-                </div>
-            </div>
-        </div>
-
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.2 · nuvem e conta</span><span>PC + Android</span></div></div></header>
+<main class="container">
+ <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, a câmera lê o QR Code e reconhece as bolinhas ao vivo, sem fotografar nem digitar as alternativas.</p></div></div>
+ <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
+ <section id="criar" class="panel active">
+  <div class="layout-main">
+   <div>
+    <div class="card"><h2>Dados da avaliação</h2><div class="form-grid">
+     <label>Nome da atividade<input id="examTitle" placeholder="Avaliação de Ciências — 9º Ano"/></label>
+     <label>Professor(a)<input id="teacher" placeholder="Professor José Roberto Amorim"/></label>
+     <label>Questões por prova<input id="qCount" type="number" min="1" max="40" value="20"/></label>
+     <label>Alternativas por questão<select id="aCount"><option value="2">A–B</option><option value="3">A–C</option><option value="4" selected>A–D</option><option value="5">A–E</option><option value="6">A–F</option><option value="7">A–G</option><option value="8">A–H</option></select></label>
+     <label>Quantidade de versões<input id="vCount" type="number" min="1" max="100" value="4"/></label>
+     <label>Valor da prova (pontos)<input id="examValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal"/></label>
+     <label>Distribuição<select id="distribution"><option value="number">Número determinado de modelos</option><option value="individual">Uma versão por aluno</option></select></label>
+    </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica a prova. O aplicativo também lê visualmente as bolinhas marcadas no cartão de 40%, usando a câmera aberta e sem salvar fotografia.</p></div>
+    <div class="card"><div class="section-header"><h2>Banco de questões</h2><span class="count" id="questionCount">0 questões</span></div>
+     <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label></div>
+     <details class="import-text"><summary>Ou cole uma atividade formatada aqui</summary><textarea id="pasteQuestions" rows="5" placeholder="1. Qual é ...?\nA) ...\nB) ...\nC) ...\nD) ..."></textarea><button class="btn secondary" id="parseText">Interpretar questões</button></details>
+     <div id="questionList" class="question-list"></div>
     </div>
-
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-
-        // CHAVES DO FIREBASE DO USUÁRIO
-        const firebaseConfig = {
-            apiKey: "AIzaSyB6ofrM19WS7zAknwKk13YzyQJ91_IS_Pk",
-            authDomain: "sistema-de-notas-44a8e.firebaseapp.com",
-            projectId: "sistema-de-notas-44a8e",
-            storageBucket: "sistema-de-notas-44a8e.firebasestorage.app",
-            messagingSenderId: "234447941642",
-            appId: "1:234447941642:web:3533cbb3e2fbf82e196ff3"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const auth = getAuth(app);
-        const db = getFirestore(app);
-
-        const { createApp } = Vue;
-
-        createApp({
-            data() {
-                return {
-                    view: 'login', 
-                    usuarioLogado: false,
-                    carregandoLogin: false,
-                    statusSalvamento: '',
-                    timeoutSalvar: null,
-                    formLogin: { email: '', senha: '' },
-
-                    turmaSelecionada: null,
-                    mostrarHorarios: false,
-                    config: { professor: '', escola: '' },
-                    turmas: [],
-                    
-                    modalTurma: false, 
-                    editandoIndex: null, 
-                    formTurma: { nome: '', disciplina: '', turno: 'Matutino', ano: new Date().getFullYear() },
-                    
-                    modalLancamento: false, alunoAtivo: null, unidadeAtiva: '', nomeUnidadeAtiva: '',
-                    modalImportacao: false, textoImportacao: '',
-                    modalConteudos: false,
-                    modalAcaoAtual: null, formatoExportacao: 'pdf', orientacao: 'landscape', emailDestino: '',
-                    listaColunas: [
-                        { id: 'numero', label: 'Nº', selecionada: true }, { id: 'nome', label: 'Nome do Aluno', selecionada: true },
-                        { id: 'u1', label: 'I Unidade (Atividades)', selecionada: true }, { id: 'u2', label: 'II Unidade (Atividades)', selecionada: true }, { id: 'u3', label: 'III Unidade (Atividades)', selecionada: true },
-                        { id: 'total', label: 'Total Pontos', selecionada: true }, { id: 'media', label: 'Média Final', selecionada: true },
-                        { id: 'situacao', label: 'Situação', selecionada: true }, { id: 'recuperacao', label: 'Recuperação', selecionada: true },
-                        { id: 'situacaofinal', label: 'Situação Final', selecionada: true }, { id: 'acao', label: 'Ação', selecionada: true }
-                    ]
-                }
-            },
-            computed: {
-                turmaAtual() { return this.turmas[this.turmaSelecionada]; },
-                conteudosOrdenados() {
-                    if (!this.turmaAtual || !this.turmaAtual.conteudos) return [];
-                    return [...this.turmaAtual.conteudos].sort((a, b) => (a.data || '').localeCompare(b.data || ''));
-                }
-            },
-            mounted() {
-                onAuthStateChanged(auth, (user) => {
-                    if (user) {
-                        this.usuarioLogado = true;
-                        this.carregarDadosDaNuvem();
-                    } else {
-                        this.usuarioLogado = false;
-                        this.view = 'login';
-                    }
-                });
-            },
-            watch: {
-                config: { handler() { this.agendarSalvamentoNuvem(); }, deep: true },
-                turmas: { handler() { this.agendarSalvamentoNuvem(); }, deep: true }
-            },
-            methods: {
-                async fazerLogin() {
-                    if(!this.formLogin.email || !this.formLogin.senha) { alert("Preencha e-mail e senha!"); return; }
-                    this.carregandoLogin = true;
-                    try {
-                        await signInWithEmailAndPassword(auth, this.formLogin.email, this.formLogin.senha);
-                    } catch (error) {
-                        alert("Acesso Negado! E-mail ou Senha incorretos.");
-                        this.carregandoLogin = false;
-                    }
-                },
-                async fazerLogout() {
-                    if(confirm("Deseja fechar o sistema de forma segura?")) { await signOut(auth); this.config = { professor: '', escola: '' }; this.turmas = []; }
-                },
-                async carregarDadosDaNuvem() {
-                    this.view = 'carregando';
-                    try {
-                        const uid = auth.currentUser.uid;
-                        const documento = await getDoc(doc(db, "usuarios", uid));
-                        
-                        if (documento.exists()) {
-                            const dados = documento.data();
-                            this.config = dados.config || { professor: '', escola: '' };
-                            this.turmas = dados.turmas || [];
-                        } else { this.turmas = []; }
-                        
-                        this.turmas.forEach(t => {
-                            if(!t.disciplina) t.disciplina = this.config.disciplina || "Sem Disciplina";
-                            if(!t.horarios || t.horarios.length !== 7) t.horarios = Array.from({length: 7}, () => ({seg:'', ter:'', qua:'', qui:'', sex:''}));
-                            if(!t.conteudos) t.conteudos = [];
-                            if(!t.turno) t.turno = "Matutino";
-                            if(!t.ano) t.ano = new Date().getFullYear();
-                            t.alunos.forEach(a => { if(a.acao === undefined) a.acao = ''; });
-                        });
-                        delete this.config.disciplina; 
-                        
-                        this.turmas.forEach(turma => {
-                            turma.alunos.sort((a, b) => a.nome.localeCompare(b.nome));
-                        });
-
-                        this.view = 'home';
-                    } catch (error) {
-                        console.error(error); alert("Erro ao buscar dados da nuvem."); this.view = 'home';
-                    }
-                },
-                agendarSalvamentoNuvem() {
-                    if(!this.usuarioLogado || this.view === 'carregando' || this.view === 'login') return;
-                    this.statusSalvamento = 'Salvando...';
-                    if(this.timeoutSalvar) clearTimeout(this.timeoutSalvar);
-                    this.timeoutSalvar = setTimeout(async () => {
-                        try {
-                            const uid = auth.currentUser.uid;
-                            await setDoc(doc(db, "usuarios", uid), { config: this.config, turmas: this.turmas });
-                            this.statusSalvamento = 'Salvo na Nuvem';
-                            setTimeout(() => { this.statusSalvamento = ''; }, 3000);
-                        } catch(err) { console.error(err); this.statusSalvamento = 'Erro! Sem internet?'; }
-                    }, 1500);
-                },
-                salvarBackupPC() {
-                    const dataObj = { config: this.config, turmas: this.turmas };
-                    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataObj));
-                    const dlAnchorElem = document.createElement('a'); dlAnchorElem.setAttribute("href", dataStr);
-                    dlAnchorElem.setAttribute("download", `Backup_Notas_${this.config.escola}.json`); dlAnchorElem.click();
-                },
-                carregarBackup(event) {
-                    const file = event.target.files[0]; if (!file) return; const reader = new FileReader();
-                    reader.onload = (e) => {
-                        try {
-                            const parsed = JSON.parse(e.target.result);
-                            if(parsed.config && parsed.turmas) {
-                                this.config = parsed.config; this.turmas = parsed.turmas;
-                                alert("Backup Restaurado com Sucesso! Os dados foram enviados para a nuvem.");
-                            } else { alert("Arquivo inválido."); }
-                        } catch(err) { alert("Erro ao ler."); }
-                    };
-                    reader.readAsText(file);
-                },
-
-                abrirModalNovaTurma() {
-                    this.editandoIndex = null;
-                    this.formTurma = { nome: '', disciplina: '', turno: 'Matutino', ano: new Date().getFullYear() };
-                    this.modalTurma = true;
-                },
-                abrirModalEditarTurma(index) {
-                    this.editandoIndex = index;
-                    const t = this.turmas[index];
-                    this.formTurma = { nome: t.nome, disciplina: t.disciplina, turno: t.turno, ano: t.ano };
-                    this.modalTurma = true;
-                },
-                salvarTurma() {
-                    if (!this.formTurma.nome || !this.formTurma.disciplina) { alert("Nome e Disciplina são obrigatórios!"); return; }
-                    
-                    if (this.editandoIndex !== null) {
-                        this.turmas[this.editandoIndex].nome = this.formTurma.nome;
-                        this.turmas[this.editandoIndex].disciplina = this.formTurma.disciplina;
-                        this.turmas[this.editandoIndex].turno = this.formTurma.turno;
-                        this.turmas[this.editandoIndex].ano = this.formTurma.ano;
-                    } else {
-                        this.turmas.push({
-                            nome: this.formTurma.nome, disciplina: this.formTurma.disciplina, turno: this.formTurma.turno, ano: this.formTurma.ano,
-                            horarios: Array.from({length: 7}, () => ({seg:'', ter:'', qua:'', qui:'', sex:''})), conteudos: [], alunos: []
-                        });
-                    }
-                    this.modalTurma = false;
-                },
-                excluirTurma(index) { if (confirm("ATENÇÃO: Deseja realmente excluir esta turma, alunos, notas e conteúdos?")) { this.turmas.splice(index, 1); } },
-                abrirTurma(index) { this.turmaSelecionada = index; this.view = 'turma'; this.mostrarHorarios = false; },
-                voltarHome() { this.view = 'home'; this.turmaSelecionada = null; },
-                toggleHorarios() { this.mostrarHorarios = !this.mostrarHorarios; },
-                
-                abrirLancamento(aluno, unidadeCod, unidadeNome) { this.alunoAtivo = aluno; this.unidadeAtiva = unidadeCod; this.nomeUnidadeAtiva = unidadeNome; this.modalLancamento = true; },
-                addAluno() { this.turmaAtual.alunos.push(this.criarAlunoVazio("Novo Aluno")); this.ordenarAlunos(); },
-                removerAluno(index) { if(confirm("Confirma a exclusão deste aluno e notas?")) { this.turmaAtual.alunos.splice(index, 1); } },
-                criarAlunoVazio(nome) {
-                    return {
-                        nome: nome, acao: '',
-                        u1: { a1: null, a2: null, a3: null, q: null, p: null }, u2: { a1: null, a2: null, a3: null, q: null, p: null }, u3: { a1: null, a2: null, a3: null, q: null, p: null }, recuperacao: null
-                    };
-                },
-                ordenarAlunos() { this.turmaAtual.alunos.sort((a, b) => a.nome.localeCompare(b.nome)); },
-                abrirModalImportacao() { this.textoImportacao = ''; this.modalImportacao = true; },
-                processarImportacao() {
-                    const nomes = this.textoImportacao.split('\n').map(n => n.trim()).filter(n => n);
-                    nomes.forEach(nome => { this.turmaAtual.alunos.push(this.criarAlunoVazio(nome)); });
-                    this.ordenarAlunos(); 
-                    this.modalImportacao = false;
-                },
-
-                addConteudo() { this.turmaAtual.conteudos.push({ id: Date.now().toString(), data: '', assunto: '', aulas: '' }); },
-                removerConteudo(id) { if(confirm("Excluir registro de aula?")) { this.turmaAtual.conteudos = this.turmaAtual.conteudos.filter(c => c.id !== id); } },
-                obterNomeMesSimples(dataStr) {
-                    if(!dataStr) return ""; const [, mes] = dataStr.split('-');
-                    const meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
-                    return meses[parseInt(mes, 10) - 1];
-                },
-                deveExibirDivisaoMes(index) {
-                    if (index === 0) return true;
-                    const dataAtual = this.conteudosOrdenados[index].data; const dataAnterior = this.conteudosOrdenados[index - 1].data;
-                    if(!dataAtual || !dataAnterior) return false; return dataAtual.split('-')[1] !== dataAnterior.split('-')[1];
-                },
-                formatarDataStr(dataStr) { if(!dataStr) return ""; const [ano, mes, dia] = dataStr.split('-'); return `${dia}/${mes}/${ano}`; },
-                
-                formatNotaEx(nota) { return (nota === null || nota === '' || nota === undefined) ? '' : nota; },
-                calcularRU(unidade) {
-                    const sum = (unidade.a1||0) + (unidade.a2||0) + (unidade.a3||0) + (unidade.q||0) + (unidade.p||0); return sum > 0 ? parseFloat(sum.toFixed(2)) : 0;
-                },
-                calcularTotal(aluno) { return parseFloat((this.calcularRU(aluno.u1) + this.calcularRU(aluno.u2) + this.calcularRU(aluno.u3)).toFixed(2)); },
-                calcularMedia(aluno) {
-                    const total = this.calcularTotal(aluno); if (total === 0) return (0).toFixed(1);
-                    const mediaCrua = total / 3; const inteiro = Math.floor(mediaCrua); const decimal = mediaCrua - inteiro;
-                    if (decimal < 0.25) return inteiro.toFixed(1); if (decimal >= 0.25 && decimal < 0.75) return (inteiro + 0.5).toFixed(1); return (inteiro + 1.0).toFixed(1);
-                },
-                obterSituacao(aluno) {
-                    if (this.calcularTotal(aluno) === 0) return '-'; return parseFloat(this.calcularMedia(aluno)) >= 5.0 ? 'Aprovado' : 'Recuperação';
-                },
-                obterSituacaoFinal(aluno) {
-                    if (this.obterSituacao(aluno) === 'Aprovado') return '-'; if (aluno.recuperacao === null || aluno.recuperacao === '') return 'Pendente';
-                    const novaMedia = (parseFloat(this.calcularMedia(aluno)) + parseFloat(aluno.recuperacao)) / 2; return novaMedia >= 5.0 ? 'Aprovado' : 'Reprovado';
-                },
-
-                abrirModalOpcoes(tipo) { this.modalAcaoAtual = tipo; },
-                fecharModalOpcoes() { this.modalAcaoAtual = null; },
-                gerarDadosNotasArray() {
-                    const colunasAtivas = this.listaColunas.filter(c => c.selecionada);
-                    if(colunasAtivas.length === 0) { alert("Selecione alguma coluna."); return null; }
-
-                    let cabecalhos = []; let titulosUnidades = [];
-                    colunasAtivas.forEach(col => {
-                        if(col.id === 'numero') cabecalhos.push('Nº'); if(col.id === 'nome') cabecalhos.push('Nome do Aluno');
-                        if(col.id === 'u1') { cabecalhos.push('1ª Ativ', '2ª Ativ', '3ª Ativ', 'Qualit', 'Prova', 'RU'); titulosUnidades.push('I UNIDADE'); }
-                        if(col.id === 'u2') { cabecalhos.push('1ª Ativ', '2ª Ativ', '3ª Ativ', 'Qualit', 'Prova', 'RU'); titulosUnidades.push('II UNIDADE'); }
-                        if(col.id === 'u3') { cabecalhos.push('1ª Ativ', '2ª Ativ', '3ª Ativ', 'Qualit', 'Prova', 'RU'); titulosUnidades.push('III UNIDADE'); }
-                        if(col.id === 'total') cabecalhos.push('Total Pontos'); if(col.id === 'media') cabecalhos.push('Média Final');
-                        if(col.id === 'situacao') cabecalhos.push('Situação'); if(col.id === 'recuperacao') cabecalhos.push('Recuperação');
-                        if(col.id === 'situacaofinal') cabecalhos.push('Situação Final'); if(col.id === 'acao') cabecalhos.push('Ação');
-                    });
-                    const linhas = this.turmaAtual.alunos.map((aluno, idx) => {
-                        let l = [];
-                        colunasAtivas.forEach(col => {
-                            if(col.id === 'numero') l.push(idx + 1); if(col.id === 'nome') l.push(aluno.nome);
-                            if(col.id === 'u1') l.push(this.formatNotaEx(aluno.u1.a1), this.formatNotaEx(aluno.u1.a2), this.formatNotaEx(aluno.u1.a3), this.formatNotaEx(aluno.u1.q), this.formatNotaEx(aluno.u1.p), this.calcularRU(aluno.u1));
-                            if(col.id === 'u2') l.push(this.formatNotaEx(aluno.u2.a1), this.formatNotaEx(aluno.u2.a2), this.formatNotaEx(aluno.u2.a3), this.formatNotaEx(aluno.u2.q), this.formatNotaEx(aluno.u2.p), this.calcularRU(aluno.u2));
-                            if(col.id === 'u3') l.push(this.formatNotaEx(aluno.u3.a1), this.formatNotaEx(aluno.u3.a2), this.formatNotaEx(aluno.u3.a3), this.formatNotaEx(aluno.u3.q), this.formatNotaEx(aluno.u3.p), this.calcularRU(aluno.u3));
-                            if(col.id === 'total') l.push(this.calcularTotal(aluno)); if(col.id === 'media') l.push(this.calcularMedia(aluno));
-                            if(col.id === 'situacao') l.push(this.obterSituacao(aluno)); if(col.id === 'recuperacao') l.push(this.formatNotaEx(aluno.recuperacao) || '-');
-                            if(col.id === 'situacaofinal') l.push(this.obterSituacaoFinal(aluno)); if(col.id === 'acao') l.push((aluno.acao || '').toUpperCase());
-                        }); return l;
-                    });
-                    return { cabecalhos, linhas, strUnidades: titulosUnidades.join(" - ") };
-                },
-                gerarHTMLTabela(cabecalhos, linhas, strUnidades, paraWord) {
-                    const largura = this.orientacao === 'landscape' ? '29.7cm' : '21cm'; const altura = this.orientacao === 'landscape' ? '21cm' : '29.7cm';
-                    let html = `<html xmlns:o='urn:schemas-microsoft-com:office:office' ${paraWord ? "xmlns:w='urn:schemas-microsoft-com:office:word'" : ""}><head><meta charset='utf-8'>
-                    <style>${paraWord ? `@page Section1 { size: ${largura} ${altura}; mso-page-orientation: ${this.orientacao}; margin: 1cm; } div.Section1 { page: Section1; }` : ''}
-                    table { width: 100%; border-collapse: collapse; font-family: Arial; font-size: 10pt; } th, td { border: 1px solid #000; padding: 5px; text-align: center; } th { background-color: #1e3a8a; color: #ffffff; font-weight: bold; }</style></head><body><div class="Section1">
-                    <h3>Escola: ${this.config.escola}</h3><h4>Professor: ${this.config.professor} | Disciplina: ${this.turmaAtual.disciplina}</h4>
-                    <h4>Turma: ${this.turmaAtual.nome} | Turno: ${this.turmaAtual.turno} | Ano: ${this.turmaAtual.ano}</h4>
-                    ${strUnidades ? `<h3 style="text-align: center; color: #1e3a8a;">${strUnidades}</h3>` : ''} <table><tr>`;
-                    cabecalhos.forEach(key => { html += `<th>${key}</th>`; }); html += `</tr>`;
-                    linhas.forEach((row, idx) => {
-                        let bgColor = idx % 2 === 0 ? '#ffffff' : '#f2f2f2'; html += `<tr style="background-color: ${bgColor};">`; 
-                        row.forEach(val => { html += `<td>${val}</td>`; }); html += `</tr>`;
-                    }); html += `</table></div></body></html>`; return html;
-                },
-                executarExportacaoNotas() {
-                    const dados = this.gerarDadosNotasArray(); if(!dados) return;
-                    if (this.formatoExportacao === 'xlsx') {
-                        let dadosPlanilha = [
-                            ["ESCOLA:", this.config.escola], ["PROFESSOR:", this.config.professor, "DISCIPLINA:", this.turmaAtual.disciplina], ["TURMA:", this.turmaAtual.nome, "TURNO:", this.turmaAtual.turno, "ANO:", this.turmaAtual.ano]
-                        ];
-                        if (dados.strUnidades) dadosPlanilha.push(["", "", dados.strUnidades]);
-                        dadosPlanilha.push([]); dadosPlanilha.push(dados.cabecalhos); dadosPlanilha = dadosPlanilha.concat(dados.linhas);
-                        const ws = XLSX.utils.aoa_to_sheet(dadosPlanilha); const workbook = XLSX.utils.book_new();
-                        XLSX.utils.book_append_sheet(workbook, ws, "Notas"); XLSX.writeFile(workbook, `Notas_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.xlsx`);
-                    } else if (this.formatoExportacao === 'xls') {
-                        const htmlTable = this.gerarHTMLTabela(dados.cabecalhos, dados.linhas, dados.strUnidades, false);
-                        const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\ufeff', htmlTable], { type: 'application/vnd.ms-excel' }));
-                        link.download = `Notas_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.xls`; link.click();
-                    } else if (this.formatoExportacao === 'docx') {
-                        const htmlTable = this.gerarHTMLTabela(dados.cabecalhos, dados.linhas, dados.strUnidades, true);
-                        const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\ufeff', htmlTable], { type: 'application/msword' }));
-                        link.download = `Notas_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.doc`; link.click();
-                    } else if (this.formatoExportacao === 'pdf') {
-                        const { jsPDF } = window.jspdf; const doc = new jsPDF(this.orientacao);
-                        doc.setFontSize(12); doc.text(`Escola: ${this.config.escola}`, 14, 15); doc.setFontSize(10); doc.text(`Prof: ${this.config.professor} | Disciplina: ${this.turmaAtual.disciplina}`, 14, 21);
-                        doc.text(`Turma: ${this.turmaAtual.nome} | Turno: ${this.turmaAtual.turno} | Ano: ${this.turmaAtual.ano}`, 14, 27); let startY = 32;
-                        if(dados.strUnidades) { doc.setFontSize(12); doc.setFont("helvetica", "bold"); doc.text(dados.strUnidades, doc.internal.pageSize.width / 2, 35, { align: 'center' }); startY = 40; }
-                        doc.autoTable({ head: [dados.cabecalhos], body: dados.linhas, startY: startY, styles: { fontSize: 7, halign: 'center' }, headStyles: { fillColor: [30, 58, 138] }, alternateRowStyles: { fillColor: [242, 242, 242] }, columnStyles: { 1: { halign: 'left', cellWidth: 'auto' } } });
-                        doc.save(`Notas_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.pdf`);
-                    } this.fecharModalOpcoes();
-                },
-                executarEmailNotas() {
-                    const dados = this.gerarDadosNotasArray(); if(!dados || !this.emailDestino) { alert("Preencha o e-mail!"); return; }
-                    let bodyStr = `SISTEMA DE RENDIMENTO ESCOLAR\nEscola: ${this.config.escola}\nProf: ${this.config.professor} | Disciplina: ${this.turmaAtual.disciplina}\nTurma: ${this.turmaAtual.nome} | Turno: ${this.turmaAtual.turno} | Ano: ${this.turmaAtual.ano}\n`;
-                    if(dados.strUnidades) bodyStr += `\nUNIDADES: ${dados.strUnidades}\n`;
-                    bodyStr += `\n${dados.cabecalhos.join(" | ")}\n${"".padStart(80, "-")}\n`; dados.linhas.forEach(row => { bodyStr += row.join(" | ") + "\n"; });
-                    window.location.href = `mailto:${this.emailDestino}?subject=Notas - ${this.turmaAtual.nome} - ${this.turmaAtual.disciplina}&body=${encodeURIComponent(bodyStr)}`; this.fecharModalOpcoes();
-                },
-
-                exportarConteudos(formato) {
-                    if(this.conteudosOrdenados.length === 0) { alert("Nenhum conteúdo registrado."); return; }
-                    let linhasPdf = []; let linhasExcel = []; let ultimoMes = null;
-                    this.conteudosOrdenados.forEach((cont, index) => {
-                        let mesAtual = cont.data.split('-')[1];
-                        if (index === 0 || mesAtual !== ultimoMes) {
-                            let strMes = `MÊS DE ${this.obterNomeMesSimples(cont.data)}`;
-                            linhasPdf.push([{ content: strMes, colSpan: 3, styles: { halign: 'center', fillColor: [224, 231, 255], fontStyle: 'bold', textColor: [49, 46, 129] } }]);
-                            linhasExcel.push([strMes, "", ""]); ultimoMes = mesAtual;
-                        }
-                        linhasPdf.push([this.formatarDataStr(cont.data), cont.assunto, cont.aulas]); linhasExcel.push([this.formatarDataStr(cont.data), cont.assunto, cont.aulas]);
-                    });
-                    if(formato === 'pdf') {
-                        const { jsPDF } = window.jspdf; const doc = new jsPDF('portrait');
-                        doc.text(`Registro de Conteúdos - ${this.turmaAtual.nome}`, 14, 15); doc.setFontSize(10); doc.text(`Prof: ${this.config.professor} | Disciplina: ${this.turmaAtual.disciplina}`, 14, 21);
-                        doc.autoTable({ head: [['Data', 'Conteúdos Trabalhados', 'Nº Aulas']], body: linhasPdf, startY: 28, headStyles: { fillColor: [55, 48, 163] }, columnStyles: { 1: { cellWidth: 'auto' }, 2: { halign: 'center', cellWidth: 20 } } });
-                        doc.save(`Conteudos_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.pdf`);
-                    } else if (formato === 'xlsx') {
-                        const ws = XLSX.utils.aoa_to_sheet([["REGISTRO DE CONTEÚDOS", "", ""], ["TURMA:", this.turmaAtual.nome, ""], ["DISCIPLINA:", this.turmaAtual.disciplina, "PROFESSOR:", this.config.professor], [], ["Data", "Conteúdos Trabalhados", "Nº Aulas"], ...linhasExcel]);
-                        const workbook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(workbook, ws, "Conteudos"); XLSX.writeFile(workbook, `Conteudos_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.xlsx`);
-                    } else if (formato === 'docx') {
-                        let html = `<html xmlns:w='urn:schemas-microsoft-com:office:word'><head><meta charset='utf-8'><style>table{width:100%;border-collapse:collapse;}th,td{border:1px solid #000;padding:5px;}th{background:#3730a3;color:#fff;}</style></head><body>
-                        <h2>Registro de Conteúdos - ${this.turmaAtual.nome}</h2><h3>Disciplina: ${this.turmaAtual.disciplina} | Professor: ${this.config.professor}</h3><table><tr><th>Data</th><th>Conteúdos Trabalhados</th><th>Nº Aulas</th></tr>`;
-                        linhasExcel.forEach(row => {
-                            if(row[1] === "") { html += `<tr style="background:#e0e7ff; font-weight:bold; text-align:center;"><td colspan="3">${row[0]}</td></tr>`; }
-                            else { html += `<tr><td>${row[0]}</td><td>${row[1]}</td><td style="text-align:center;">${row[2]}</td></tr>`; }
-                        }); html += `</table></body></html>`;
-                        const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['\ufeff', html], { type: 'application/msword' }));
-                        link.download = `Conteudos_${this.turmaAtual.nome}_${this.turmaAtual.disciplina}.doc`; link.click();
-                    }
-                },
-                enviarConteudosEmail() {
-                    const email = prompt("Digite o e-mail de destino:"); if(!email) return;
-                    let body = `REGISTRO DE CONTEÚDOS - ${this.turmaAtual.nome}\nProf: ${this.config.professor} | Disciplina: ${this.turmaAtual.disciplina}\n\n`; let ultimoMes = null;
-                    this.conteudosOrdenados.forEach((cont, index) => {
-                        let mesAtual = cont.data.split('-')[1];
-                        if (index === 0 || mesAtual !== ultimoMes) { body += `\n--- MÊS DE ${this.obterNomeMesSimples(cont.data)} ---\n`; ultimoMes = mesAtual; }
-                        body += `[${this.formatarDataStr(cont.data)}] Aulas: ${cont.aulas} - ${cont.assunto}\n`;
-                    });
-                    window.location.href = `mailto:${email}?subject=Conteúdos - ${this.turmaAtual.nome} - ${this.turmaAtual.disciplina}&body=${encodeURIComponent(body)}`;
-                }
-            }
-        }).mount('#app')
-    </script>
-</body>
-</html>
+    <button id="generate" class="btn primary wide">Gerar as versões da atividade</button>
+   </div>
+   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os arquivos PDF ou Word e imprima a atividade completa.</li><li>O aluno assinala as bolinhas nos <b>40% inferiores da última página da própria prova</b>.</li><li>Importe o projeto privado no Android e enquadre somente o cartão inferior: QR Code e bolinhas serão lidos juntos.</li></ol><div class="note"><b>Sem folha avulsa.</b><p>O cartão ocupa 40% da última folha A4. O sistema lê o visor da câmera, sem fotografar nem gravar; as bolinhas são identificadas automaticamente e as dúvidas podem ser conferidas.</p></div></aside>
+  </div>
+ </section>
+ <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada modelo tem QR Code e quatro marcadores de alinhamento dentro do cartão de respostas (40% inferiores da última página). Reimprima os modelos nesta versão.</p></div><span class="pill" id="versionsCount">0 versões</span></div>
+ <div class="tools"><button class="btn secondary" id="saveProject">Baixar projeto privado (.json)</button><label class="btn secondary file-btn">Abrir projeto<input type="file" id="importProject" accept=".json" hidden/></label><button class="btn secondary" id="allPdf">PDFs em lote (.zip)</button><button class="btn secondary" id="allDocx">DOCX em lote (.zip)</button></div><div class="note small"><b>Privacidade:</b> o arquivo de projeto contém o gabarito; guarde-o somente com você. Não publique esse JSON no GitHub.</div><div id="versionList" class="version-list empty">Gere uma avaliação para visualizar suas versões.</div></div></section>
+ <section id="corrigir" class="panel">
+   <div class="layout-main">
+     <div>
+       <div class="card qr-scan-card">
+         <label class="grade-value-field">Valor da prova (pontos)<input id="scanExamValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal" aria-label="Valor máximo da avaliação"/><span class="help">Ex.: 5, 8, 10 ou 20 pontos. Pode alterar sem reimprimir as provas.</span></label>
+         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v5.0</small></h2><span class="count">QR + bolinhas</span></div>
+         <p class="sub">Enquadre <b>o quadro de respostas inteiro (40% da A4)</b>, incluindo o QR e os quatro quadradinhos pretos. A câmera identifica o modelo e lê todas as alternativas pelo visor da câmera — <b>sem fotografar nem gravar</b>.</p>
+         <button id="startQrCamera" class="btn primary wide" type="button">📷 Iniciar correção automática</button>
+         <div id="qrCameraBox" class="qr-camera" hidden>
+            <video id="qrVideo" autoplay playsinline muted></video><div class="qr-target" aria-hidden="true"></div>
+            <div class="qr-camera-caption">Aponte primeiro para o QR; depois mostre os quatro quadrados pretos e as respostas.</div>
+            <button id="stopQrCamera" class="btn secondary" type="button">Fechar câmera</button>
+         </div>
+         <div class="tools qr-tools">
+            
+            <label class="btn secondary file-btn">Importar gabaritos (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
+         </div>
+         <div id="qrReaderInfo" class="help" aria-live="polite">Aguardando a câmera.</div><div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o cartão inferior inteiro; não precisa fotografar nem digitar as respostas.</div>
+         <details class="qr-manual"><summary>Diagnóstico do leitor QR (sem imprimir nem fotografar)</summary><p class="help">Testa se este celular consegue decodificar um QR gerado pelo próprio ProvaQR. Não altera avaliações.</p><button type="button" id="testQrEngine" class="btn secondary">Testar leitor QR do celular</button><div id="qrEngineResult" class="help" aria-live="polite"></div></details>
+         <details class="qr-manual">
+           <summary>Leitura automática indisponível? Correção manual de emergência</summary>
+           <div class="qr-manual-fields">
+             <label>Modelo da prova<select id="scanVersion"></select></label>
+             <button id="selectVersionManual" class="btn secondary" type="button">Usar este modelo</button>
+           </div>
+         </details>
+       </div>
+       <div id="entryCard" class="card answers-card" hidden>
+         <div class="entry-identification">
+           <div><span class="mini-kicker">MODELO IDENTIFICADO</span><h2 id="entryModelTitle">Modelo A</h2><p id="entryExamTitle" class="sub"></p></div>
+           <button type="button" id="newQr" class="btn secondary">Outro QR</button>
+         </div>
+         <label class="student-field">Nome do estudante (opcional; sem nome será Aluno 001, 002...)<input id="studentName" placeholder="Nome do aluno" autocomplete="off"/></label>
+         <div id="liveResult" class="review-summary" aria-live="polite"></div>
+         <div class="answer-actions">
+           <button id="saveGrade" type="button" class="btn primary">Salvar nota e ler próxima prova</button>
+         </div>
+         <details id="entryReview" class="entry-review">
+           <summary>Conferir alternativas reconhecidas <span id="entryCount" class="count">0 / 20 marcadas</span></summary>
+           <p class="help">As alternativas são preenchidas automaticamente pela câmera. Revise somente as linhas amarelas. Se a questão ficou vazia, use “Confirmar em branco”.</p>
+           <div id="entryGrid" class="quick-answers" aria-label="Respostas reconhecidas automaticamente"></div>
+           <div class="tools"><button id="clearAnswers" type="button" class="btn secondary">Limpar respostas</button></div>
+         </details>
+       </div>
+     </div>
+     <aside class="card instructions">
+       <h3>Fluxo simplificado</h3>
+       <ol><li>Enquadre somente o <b>cartão de respostas</b>, sem a folha inteira.</li><li>O QR identifica o modelo enquanto a câmera lê as bolinhas.</li><li>As respostas são preenchidas automaticamente, sem digitar.</li><li>Se alguma resposta ficar amarela, confira só aquela questão.</li><li>Toque em “Salvar nota” e a câmera abrirá para a próxima prova.</li></ol>
+       <div class="note"><b>Como funciona?</b><p>O QR identifica o modelo; a câmera analisa as marcações ao vivo no mesmo enquadramento, sem acionar o botão de fotografia. Use a prova impressa com quatro pequenos quadrados dentro do cartão de respostas. Se ela já tem esses marcadores, não é necessário reimprimir.</p></div>
+     </aside>
+   </div>
+ </section>
+ <section id="resultados" class="panel">
+  <div class="card cloud-panel">
+    <div class="section-header"><div><h2>Sincronização de resultados</h2><p class="sub">A mesma conta permite ver as notas no Android e no computador.</p></div><span id="cloudBadge" class="pill">Dados locais</span></div>
+    <p id="cloudStatus" role="status" aria-live="polite" class="notice">Verificando a nuvem...</p>
+    <div id="cloudSetupInfo" class="cloud-setup" hidden><p class="help">Para ativar a sincronização automática, configure o <b>Supabase</b> uma única vez. Siga o arquivo <code>GUIA_NUVEM.md</code> incluído no pacote v5. O GitHub Pages não é um banco de dados.</p></div>
+    <div id="cloudLoginForm" class="cloud-login" hidden>
+      <div class="cloud-login-fields"><label>E-mail do professor<input type="email" id="cloudEmail" autocomplete="username" placeholder="seu@email.com"/></label><label>Senha da nuvem<input type="password" id="cloudPassword" autocomplete="current-password" placeholder="Sua senha da nuvem"/></label></div>
+      <div class="tools"><button id="cloudLogin" class="btn primary" type="button">Entrar e sincronizar</button><button id="cloudSignup" class="btn secondary" type="button">Criar conta</button><button id="cloudForgotPassword" class="btn secondary" type="button">Esqueci minha senha</button></div>
+      <p class="help">Use o mesmo e-mail e a mesma senha nos dois aparelhos. Nunca coloque sua senha no GitHub.</p>
+    </div>
+    <div id="cloudRecoveryForm" class="cloud-login" hidden>
+      <h3>Definir nova senha</h3>
+      <p class="help">Você abriu um link de recuperação enviado para o e-mail do professor. Escolha uma senha com pelo menos 8 caracteres.</p>
+      <div class="cloud-login-fields"><label>Nova senha<input id="cloudNewPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres"/></label><label>Repita a nova senha<input id="cloudConfirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Confirme a nova senha"/></label></div>
+      <div class="tools"><button id="cloudSetPassword" class="btn primary" type="button">Salvar nova senha</button></div>
+      <p class="help">Depois de salvar, entre com a nova senha para sincronizar suas notas.</p>
+    </div>
+    <div id="cloudConnected" hidden>
+      <p class="help">Conta: <strong id="cloudUserEmail"></strong></p>
+      <div class="tools"><button id="cloudSyncNow" class="btn primary" type="button">Sincronizar agora</button><button id="cloudLogout" class="btn secondary" type="button">Sair da conta</button></div>
+      <p class="help">As notas antigas deste aparelho serão enviadas na primeira sincronização. Sem internet, a correção continua local e tenta enviar quando a conexão voltar.</p>
+    </div>
+  </div>
+  <div class="card"><div class="section-header"><h2>Resultados das avaliações</h2><div class="tools"><button id="exportCSV" class="btn secondary">Exportar CSV</button><button id="clearGrades" class="btn warning">Limpar notas</button></div></div><p class="sub">Sem uma conta conectada, os resultados permanecem neste aparelho. Com a nuvem ativa, os resultados aparecem nos dispositivos que usarem a mesma conta. Exporte um CSV periodicamente como cópia de segurança.</p><div class="table-scroll"><table><thead><tr><th>Estudante</th><th>Modelo</th><th>Acertos</th><th>Nota / valor da prova</th><th>Registrado em</th></tr></thead><tbody id="gradesTable"><tr><td colspan="5">Sem correções registradas.</td></tr></tbody></table></div></div></section>
+ <footer><p>ProvaQR · Projeto independente para uso pedagógico · Dados locais, com sincronização opcional em nuvem · <strong>Teste a leitura antes de usar as notas oficialmente.</strong></p></footer>
+</main>
+<div id="qrHidden" aria-hidden="true" style="position:absolute;left:-9999px;top:0"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+</body></html>
