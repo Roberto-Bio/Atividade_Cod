@@ -2,6 +2,16 @@ export const ALPHABET='ABCDEFGH';
 export const W=1240,H=1754;
 export const CORNERS=[{x:70,y:90},{x:1170,y:90},{x:1170,y:1660},{x:70,y:1660}];
 export const ANSWER_RECT={x:86,y:936,w:1068,h:702};
+// Marcas pretas ficam DENTRO do cartão dos 40% inferiores da última folha.
+// A ordem é: superior esquerda, superior direita, inferior direita, inferior esquerda.
+export const CARD_MARKERS=[
+  {x:ANSWER_RECT.x+34,y:ANSWER_RECT.y+30},
+  {x:ANSWER_RECT.x+ANSWER_RECT.w-34,y:ANSWER_RECT.y+30},
+  {x:ANSWER_RECT.x+ANSWER_RECT.w-34,y:ANSWER_RECT.y+ANSWER_RECT.h-30},
+  {x:ANSWER_RECT.x+34,y:ANSWER_RECT.y+ANSWER_RECT.h-30}
+];
+export function normalizeExamValue(project){const num=Number(project?.examValue);return Number.isFinite(num)&&num>0&&num<=100?num:10;}
+export function calculateGrade(correct,total,maxValue){return Math.round(correct/total*maxValue*100)/100;}
 export function label(i){return i<26?String.fromCharCode(65+i):`V${i+1}`}
 export function makeId(){return 'p'+Math.random().toString(36).slice(2,10)}
 export function seededShuffle(items,seed){const a=items.slice();let s=(seed>>>0)||1;function rnd(){s^=s<<13;s^=s>>>17;s^=s<<5;return (s>>>0)/4294967296}for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}

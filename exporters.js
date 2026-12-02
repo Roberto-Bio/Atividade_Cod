@@ -1,4 +1,4 @@
-import {W,H,ALPHABET,CORNERS,ANSWER_RECT,layout,payload,escapeXml} from './core.js';
+import {W,H,ALPHABET,CORNERS,CARD_MARKERS,ANSWER_RECT,layout,payload,escapeXml} from './core.js?v=4.1';
 
 const COLORS={ink:'#172b40',muted:'#526579',border:'#d9e2ea',teal:'#0e7490',pale:'#f4f8fa'};
 
@@ -60,10 +60,10 @@ function answerSection(c,project,version,qr){
   c.fillStyle='#ffffff';c.strokeStyle='#b6c9d3';c.lineWidth=2;
   roundRect(c,R.x,R.y,R.w,R.h,18);c.fill();c.stroke();
   c.fillStyle=COLORS.teal;c.fillRect(R.x+1,R.y+1,8,115);
-  c.drawImage(qr,R.x+25,R.y+23,144,144);
-  c.fillStyle=COLORS.ink;c.font='bold 31px Arial';c.fillText('QUADRO DE RESPOSTAS',R.x+186,R.y+56);
-  c.font='bold 24px Arial';c.fillText(`MODELO ${version.id}  |  ${project.qCount} questões`,R.x+186,R.y+96);
-  c.fillStyle=COLORS.muted;c.font='20px Arial';c.fillText('Pinte completamente apenas uma bolinha por questão.',R.x+186,R.y+132);
+  c.drawImage(qr,R.x+70,R.y+23,144,144);
+  c.fillStyle=COLORS.ink;c.font='bold 31px Arial';c.fillText('QUADRO DE RESPOSTAS',R.x+242,R.y+56);
+  c.font='bold 24px Arial';c.fillText(`MODELO ${version.id}  |  ${project.qCount} questões`,R.x+242,R.y+96);
+  c.fillStyle=COLORS.muted;c.font='20px Arial';c.fillText('Pinte completamente apenas uma bolinha por questão.',R.x+242,R.y+132);
   c.fillStyle=COLORS.border;c.fillRect(R.x+30,R.y+174,R.w-60,2);
   c.textAlign='center';c.fillStyle=COLORS.ink;c.font='bold 19px Arial';
   const columnGroups=l.columns===1?[l.cells]:[l.cells.filter(row=>row.col===0),l.cells.filter(row=>row.col===1)];
@@ -72,7 +72,10 @@ function answerSection(c,project,version,qr){
     for(const bubble of row.bubbles){c.beginPath();c.arc(bubble.x,bubble.y,bubble.radius,0,2*Math.PI);c.lineWidth=2.7;c.strokeStyle='#111111';c.stroke();}
   }
   c.textAlign='left';
-  c.fillStyle=COLORS.muted;c.font='16px Arial';c.fillText('O QR Code identifica apenas a prova e seu modelo. Não contém o gabarito.',R.x+29,R.y+R.h-22);
+  c.fillStyle=COLORS.muted;c.font='16px Arial';c.fillText('Aponte a câmera para este quadro inteiro: QR e quatro quadrados pretos.',R.x+76,R.y+R.h-18);
+  // Marcadores ópticos necessários para leitura das bolinhas em vídeo, sem foto.
+  c.fillStyle='#000000';
+  for(const p of CARD_MARKERS)c.fillRect(p.x-20,p.y-20,40,40);
 }
 /** The final sheet has questions in its top section and the 40% answer matrix at the foot. */
 export async function composeExam(project,version){

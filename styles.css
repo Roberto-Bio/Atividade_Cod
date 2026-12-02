@@ -34,3 +34,21 @@
 @media(max-width:355px){.quick-answers{grid-template-columns:1fr}.quick-letter{min-height:45px}}
 
 @media(max-width:600px){.correction-mode .intro{display:none}.correction-mode .mast{height:64px}.correction-mode .nav{margin-top:7px;margin-bottom:12px}}
+
+/* ProvaQR v4: visor para o cartão dos 40% inferiores e conferência óptica */
+.qr-target{width:min(91%,390px);height:auto;aspect-ratio:1.52;top:50%;transform:translate(-50%,-56%);border:3px solid #4bf0bf;border-radius:10px;box-shadow:0 0 0 900px #07172515;}
+.qr-camera video{object-fit:contain;height:auto;max-height:65vh;min-height:240px;}
+.qr-camera-caption{font-weight:700;padding:0 10px;}
+.quick-row.optical-uncertain{border:2px solid #e9a72e;background:#fff7dc;}
+.quick-row.optical-uncertain .quick-row-number::after{content:' · revisar';color:#a05b00;font-size:11px;}
+@media(max-width:600px){.qr-camera video{height:auto;max-height:56vh;min-height:245px;}.qr-target{width:90%;max-width:360px;}}
+
+/* v4.1: valor ajustável da prova no telefone */
+.grade-value-field{display:flex;flex-direction:column;gap:3px;max-width:300px;margin-bottom:10px}.grade-value-field input{font-size:18px;font-weight:700;max-width:170px}.grade-value-field .help{font-size:12px;font-weight:400;margin:0}
+
+/* v4.1: correção em um toque; detalhes opcionais após a leitura */
+.entry-review{margin-top:12px;border-top:1px solid #e4ecf2;padding-top:14px;}
+.entry-review summary{cursor:pointer;font-weight:750;color:#285779;display:flex;justify-content:space-between;align-items:center;gap:9px;}
+.entry-review[open] summary{margin-bottom:13px;}
+.answers-card .answer-actions{margin:8px 0 0;}
+.answers-card .answer-actions .btn.primary{font-size:15px;min-height:52px;}
