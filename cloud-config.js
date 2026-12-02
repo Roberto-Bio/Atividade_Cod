@@ -8,6 +8,6 @@
  * NUNCA cole aqui a chave sb_secret_* ou service_role: elas são confidenciais.
  */
 export const CLOUD_SETTINGS = {
-  url: 'COLE_AQUI_A_URL_DO_SUPABASE',
-  publishableKey: 'COLE_AQUI_A_CHAVE_PUBLISHABLE'
+  url: 'https://tdadqpqgmwxiyfezxtrj.supabase.co/rest/v1/',
+  publishableKey: 'sb_publishable_BgDnL0W0N5YhYWUafmaS_g_sQAJhyfr'
 };
