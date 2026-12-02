@@ -105,23 +105,65 @@ function selectVersion(version,fromQr,answers=null,uncertain=null){
     `Modelo ${version.id} escolhido manualmente. Utilize esta opção somente se a leitura óptica falhar.`);
   $('entryCard').scrollIntoView({behavior:'smooth',block:'start'});
 }
+// V4.2 — diagnóstico verdadeiro da câmera e fallback para Android.
+function cameraErrorMessage(err,phase='capture'){
+  const name=err?.name||'ErroDesconhecido';
+  const details=err?.message?` (${err.message})`:'';
+  switch(name){
+    case 'NotAllowedError':case 'PermissionDeniedError':case 'SecurityError':
+      return `Acesso negado [${name}]. No Android, autorize a câmera para o Chrome e para este endereço. Se estiver usando o atalho instalado, teste abrindo o site diretamente no Chrome.${details}`;
+    case 'NotFoundError':case 'DevicesNotFoundError':
+      return `Nenhuma câmera disponível [${name}]. Confira se o Android detecta a câmera e tente novamente.${details}`;
+    case 'NotReadableError':case 'TrackStartError':
+      return `A câmera está ocupada ou não pôde ser iniciada [${name}]. Feche outros apps que usam a câmera, volte ao Chrome e tente novamente.${details}`;
+    case 'OverconstrainedError':case 'ConstraintNotSatisfiedError':
+      return `A câmera não aceita a configuração solicitada [${name}]. Tente atualizar o Chrome.${details}`;
+    case 'AbortError':
+      return `A câmera interrompeu a inicialização [${name}]. Feche outros aplicativos de câmera e tente novamente.${details}`;
+    case 'NotSupportedError':
+      return `Reprodução da câmera indisponível neste navegador [${name}]. Abra no Chrome atualizado.${details}`;
+    default:
+      return `Falha ao ${phase==='play'?'mostrar a imagem da':'abrir a'} câmera [${name}]${details}. Abra diretamente no Chrome e tente novamente.`;
+  }
+}
+async function openAndroidCamera(){
+  // Evitar solicitar resolução fixa de 1920x1080 na abertura; Androids variam.
+  try{
+    return await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+  }catch(err){
+    // Algumas câmeras frontais/exclusivas falham ao aplicar facingMode.
+    if(['NotFoundError','OverconstrainedError','ConstraintNotSatisfiedError'].includes(err.name)){
+      return navigator.mediaDevices.getUserMedia({audio:false,video:true});
+    }
+    throw err;
+  }
+}
 async function startQrCamera(){
   if(qrCamera.active)return;
   if(!project.versions?.length){qrMessage('Primeiro importe o arquivo privado (.json) dos gabaritos.');return;}
-  if(!navigator.mediaDevices?.getUserMedia){qrMessage('Este navegador não oferece leitura pela câmera. Abra o ProvaQR no Chrome do Android.');return;}
+  if(!window.isSecureContext){qrMessage('A câmera exige conexão segura (HTTPS). Abra https://roberto-bio.github.io/Atividade_Cod/ diretamente no Chrome.');return;}
+  if(!navigator.mediaDevices?.getUserMedia){qrMessage('Este navegador não disponibilizou acesso à câmera. Abra o endereço diretamente no Chrome atualizado, fora de navegadores internos.');return;}
+  let stage='capture';
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    const stream=await openAndroidCamera();
     qrCamera.stream=stream;
-    const video=$('qrVideo');video.srcObject=stream;
+    const video=$('qrVideo');
+    video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');
+    video.muted=true;video.autoplay=true;video.srcObject=stream;
+    $('qrCameraBox').hidden=false;
+    stage='play';
     await video.play();
     qrCamera.active=true;qrCamera.busy=false;qrCamera.lastAttempt=0;
     qrCamera.lastSignature='';qrCamera.stableCount=0;
     qrCamera.detector=makeDetector();
-    $('qrCameraBox').hidden=false;
     $('startQrCamera').hidden=true;
-    qrMessage('Enquadre TODO o cartão dos 40% da folha: QR e os quatro quadrados pretos. Mantenha firme por alguns instantes.');
+    qrMessage('Câmera autorizada. Enquadre QR e os quatro marcadores do cartão de respostas.');
     qrCamera.frame=requestAnimationFrame(scanCameraFrame);
-  }catch(e){stopQrCamera();qrMessage('Não foi possível acessar a câmera. Autorize a câmera no Chrome e tente novamente.');}
+  }catch(err){
+    console.error('ProvaQR câmera Android:',err);
+    stopQrCamera();
+    qrMessage(cameraErrorMessage(err,stage));
+  }
 }
 async function scanCameraFrame(now){
   if(!qrCamera.active)return;
