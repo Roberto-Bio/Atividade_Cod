@@ -1,11 +1,11 @@
-import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.5';
-import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.5';
-import{detectCardMarkers,readCardAnswers,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.5';
+import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.6';
+import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.6';
+import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.6';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
 let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
-let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:''};
+let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:'',readings:[],lastReadAt:0};
 let entry={version:null,answers:[],uncertain:[],source:null};
 function fmtPoint(n){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
@@ -42,7 +42,7 @@ function resetQrEntry(){
   entry={version:null,answers:[],uncertain:[],source:null};
   $('entryCard').hidden=true;
   $('studentName').value='';
-  qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;
+  qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;qrCamera.readings=[];qrCamera.lastReadAt=0;
   qrMessage('Posicione o quadro de respostas inteiro no visor, com QR e os quatro quadrados pretos visíveis.');
 }
 function stopQrCamera(){
@@ -52,7 +52,7 @@ function stopQrCamera(){
   const video=$('qrVideo');video.pause();video.srcObject=null;
   $('qrCameraBox').hidden=true;
   $('startQrCamera').hidden=false;
-  qrCamera.busy=false;qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;
+  qrCamera.busy=false;qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.readings=[];qrCamera.lastReadAt=0;
 }
 async function makeDetector(){
   if(!('BarcodeDetector' in window))return null;
@@ -193,11 +193,11 @@ async function startQrCamera(){
     stage='play';
     await video.play();
     qrCamera.active=true;qrCamera.busy=false;qrCamera.lastAttempt=0;
-    qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;
+    qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;qrCamera.readings=[];qrCamera.lastReadAt=0;
     qrCamera.detector=await makeDetector();
     qrCamera.attempts=0;qrCamera.framesRead=0;qrCamera.engineError='';
     $('startQrCamera').hidden=true;
-    $('qrReaderInfo').textContent=`Câmera: ${video.videoWidth}×${video.videoHeight} · QR nativo: ${qrCamera.detector?'ativo':'indisponível'} · Biblioteca jsQR: ${typeof window.jsQR==='function'?'ativa':'NÃO carregou'}`;
+    $('qrReaderInfo').textContent=`Motor 4.6 · Câmera: ${video.videoWidth}×${video.videoHeight} · QR nativo: ${qrCamera.detector?'ativo':'indisponível'} · Biblioteca jsQR: ${typeof window.jsQR==='function'?'ativa':'NÃO carregou'}`;
     qrMessage(qrCamera.detector||typeof window.jsQR==='function'?'Câmera pronta. Aponte para o QR e mostre o quadro de respostas inteiro.':'A câmera abriu, mas nenhum decodificador QR está disponível. Abra o diagnóstico abaixo para verificar as bibliotecas.');
     qrCamera.frame=requestAnimationFrame(scanCameraFrame);
   }catch(err){
@@ -233,11 +233,11 @@ async function scanCameraFrame(now){
     if(!qrCamera.active)return;
     qrCamera.framesRead++;
     if(qrCamera.framesRead%4===0){
-      $('qrReaderInfo').textContent=`Câmera ${canvas.width}×${canvas.height} · jsQR ${typeof window.jsQR==='function'?'OK':'AUSENTE'} · Nativo ${qrCamera.detector?'OK':'indisponível'} · Análises: ${qrCamera.framesRead} · QR: ${qrCamera.qrMatch?'identificado':'ainda não identificado'}`;
+      $('qrReaderInfo').textContent=`Motor 4.6 · Câmera ${canvas.width}×${canvas.height} · jsQR ${typeof window.jsQR==='function'?'OK':'AUSENTE'} · Nativo ${qrCamera.detector?'OK':'indisponível'} · Análises: ${qrCamera.framesRead} · QR: ${qrCamera.qrMatch?'identificado':'ainda não identificado'}`;
     }
     if(qr){
       const version=validateQr(qr.data);
-      if(qrCamera.qrMatch?.id!==version.id){qrCamera.stableCount=0;qrCamera.lastSignature='';}
+      if(qrCamera.qrMatch?.id!==version.id){qrCamera.stableCount=0;qrCamera.lastSignature='';qrCamera.readings=[];}
       qrCamera.qrMatch=version;qrCamera.qrSeenAt=performance.now();
     }
     if(!qrCamera.qrMatch){
@@ -249,7 +249,7 @@ async function scanCameraFrame(now){
     // Expira a versão guardada depois de 30 segundos sem nenhuma nova leitura.
     // Assim evitamos usar uma prova anterior por engano.
     if(performance.now()-qrCamera.qrSeenAt>30000){
-      qrCamera.qrMatch=null;qrCamera.stableCount=0;
+      qrCamera.qrMatch=null;qrCamera.stableCount=0;qrCamera.readings=[];
       qrMessage('Leitura expirou. Aponte novamente para o QR deste cartão.');
       return;
     }
@@ -258,35 +258,32 @@ async function scanCameraFrame(now){
       markers=detectCardMarkers(pixels);
     }
     if(!markers){
-      qrCamera.stableCount=0;
-      qrMessage(`✓ QR LIDO — Modelo ${version.id}. Agora afaste até mostrar os 4 quadrados pretos do cartão.`);
+      // Não apagar boas leituras anteriores só porque um quadro ficou tremido.
+      qrMessage(`✓ QR LIDO — Modelo ${version.id}. ${qrCamera.readings.length?`Quadro visto ${qrCamera.readings.length} vez(es). `:''}Mostre os 4 quadrados pretos no visor.`);
       return;
     }
     if(qr?.center&&!qrInsideCard(qr.center,markers)){
-      qrCamera.stableCount=0;
       qrMessage(`✓ Modelo ${version.id} identificado. Centralize o quadro completo, com os quatro marcadores visíveis.`);
       return;
     }
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
     const result=readCardAnswers(pixels,markers,project.qCount,project.aCount);
-    const marked=result.answers.filter(x=>x!==null).length;
-    if(!marked){
-      qrCamera.stableCount=0;
-      qrMessage(`✓ Modelo ${version.id} • quadro localizado, mas nenhuma bolinha foi reconhecida. Aproxime um pouco e evite reflexos.`);
-      return;
-    }
-    if(result.uncertain>Math.max(2,Math.floor(project.qCount*.35))){
-      qrCamera.stableCount=0;
-      qrMessage(`✓ Modelo ${version.id} • ${marked} marcações, ${result.uncertain} dúvidas. Melhore a luz e mantenha a câmera paralela ao papel.`);
-      return;
-    }
-    const signature=version.id+':'+result.answers.map(a=>a===null?'-':a).join('')+':'+result.scores.map(a=>a.uncertain?'!':'.').join('');
-    qrCamera.stableCount=qrCamera.lastSignature===signature?qrCamera.stableCount+1:1;
-    qrCamera.lastSignature=signature;
-    qrMessage(`✓ Modelo ${version.id} • ${marked}/${project.qCount} respostas • conferindo ${qrCamera.stableCount}/2…`);
-    if(qrCamera.stableCount>=2){
-      selectVersion(version,true,result.answers,result.scores.map(s=>s.uncertain));
-      notify(`${marked} respostas reconhecidas. Confira as dúvidas e salve a nota.`);
+    const currentTime=performance.now();
+    // As leituras da mesma prova podem variar por foco, sombra e movimento.
+    // Somamos as últimas quatro em uma janela curta e votamos por questão.
+    qrCamera.readings=qrCamera.readings.filter(x=>currentTime-x.at<3200);
+    qrCamera.readings.push({...result,at:currentTime});
+    qrCamera.readings=qrCamera.readings.slice(-4);
+    qrCamera.lastReadAt=currentTime;
+    const merged=mergeCardReadings(qrCamera.readings,version.questions.length);
+    qrMessage(`✓ Modelo ${version.id} • ${merged.marked}/${project.qCount} marcadas • ${merged.frames}/2 leituras rápidas${merged.uncertain?` • ${merged.uncertain} para conferir`:''}`);
+    // Duas capturas bastam quando não há divergência. Após 4 quadros,
+    // exibir o resultado mesmo que haja dúvidas, sem travar o aplicativo.
+    if(merged.frames>=2&&(merged.uncertain===0||merged.frames>=4)){
+      selectVersion(version,true,merged.answers,merged.scores.map(s=>s.uncertain));
+      notify(merged.uncertain
+        ?`Nota provisória exibida. Confira ${merged.uncertain} marcação(ões) destacada(s) antes de salvar.`
+        :`${merged.marked} respostas reconhecidas. Confira a nota e salve.`);
       return;
     }
   }catch(e){
@@ -308,7 +305,7 @@ async function testQrEngine(){
   }
   const value='PQR1|'+project.id+'|'+(project.versions?.[0]?.id||'A')+'|'+project.qCount+'|'+project.aCount;
   try{
-    const {qrDataUrl}=await import('./exporters.js?v=4.5');
+    const {qrDataUrl}=await import('./exporters.js?v=4.6');
     const src=await qrDataUrl(value);
     const im=new Image();im.src=src;await im.decode();
     const canvas=document.createElement('canvas');canvas.width=360;canvas.height=360;
@@ -340,7 +337,8 @@ function renderEntryGrid(){
     for(let j=0;j<project.aCount;j++){
       const b=document.createElement('button');b.type='button';b.className='quick-letter';b.dataset.q=String(i);b.dataset.a=String(j);b.textContent=ALPHABET[j];b.setAttribute('aria-label',`Questão ${i+1}: alternativa ${ALPHABET[j]}`);b.setAttribute('aria-pressed','false');letters.append(b);
     }
-    row.append(number,letters);grid.append(row);
+    const blank=document.createElement('button');blank.type='button';blank.className='quick-blank';blank.dataset.blank=String(i);blank.textContent='Confirmar em branco';blank.title='Use somente se o aluno deixou essa questão sem marcação';
+    row.append(number,letters,blank);grid.append(row);
   }
   updateGradePreview();
 }
@@ -348,6 +346,9 @@ function updateGradePreview(){
   const version=entry.version;if(!version)return;
   for(const b of $('entryGrid').querySelectorAll('[data-q][data-a]')){
     b.setAttribute('aria-pressed',String(entry.answers[Number(b.dataset.q)]===Number(b.dataset.a)));
+  }
+  for(const b of $('entryGrid').querySelectorAll('[data-blank]')){
+    b.hidden=!(entry.uncertain[Number(b.dataset.blank)]&&entry.answers[Number(b.dataset.blank)]===null);
   }
   for(const r of $('entryGrid').querySelectorAll('.quick-row')){
     const i=Number(r.dataset.index),flag=Boolean(entry.uncertain[i]);
@@ -359,10 +360,12 @@ function updateGradePreview(){
   const maxValue=normalizeExamValue(project),note=fmtPoint(calculateGrade(correct,version.questions.length,maxValue));
   $('entryCount').textContent=`${marked} / ${version.questions.length} marcadas`;
   const pending=entry.uncertain.filter(Boolean).length;
-  $('liveResult').textContent=`${correct} acertos · Nota ${note} / ${fmtPoint(maxValue)} pontos · ${version.questions.length-marked} em branco${pending?` · ${pending} dúvida(s) a conferir`:''}`;
+  $('liveResult').textContent=`${correct} acertos · ${pending?'Nota provisória':'Nota'} ${note} / ${fmtPoint(maxValue)} pontos · ${version.questions.length-marked} em branco${pending?` · ${pending} dúvida(s) a conferir`:''}`;
   $('saveGrade').disabled=pending>0||(marked===0&&entry.source==='manual');
 }
 $('entryGrid').addEventListener('click',e=>{
+  const blank=e.target.closest('button[data-blank]');
+  if(blank&&entry.version){const question=Number(blank.dataset.blank);entry.answers[question]=null;entry.uncertain[question]=false;updateGradePreview();return;}
   const b=e.target.closest('button[data-q][data-a]');if(!b||!entry.version)return;
   const question=Number(b.dataset.q),alternative=Number(b.dataset.a);
   // Clicar na alternativa marcada novamente deixa a questão sem resposta.

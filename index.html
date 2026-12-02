@@ -12,7 +12,7 @@
  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s)"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
- <script type="module" src="app.js?v=4.5"></script>
+ <script type="module" src="app.js?v=4.6"></script>
 </head>
 <body>
 <header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 4.4 · diagnóstico do QR</span><span>PC + Android</span></div></div></header>
@@ -48,7 +48,7 @@
      <div>
        <div class="card qr-scan-card">
          <label class="grade-value-field">Valor da prova (pontos)<input id="scanExamValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal" aria-label="Valor máximo da avaliação"/><span class="help">Ex.: 5, 8, 10 ou 20 pontos. Pode alterar sem reimprimir as provas.</span></label>
-         <div class="section-header"><h2>Corrigir automaticamente</h2><span class="count">QR + bolinhas</span></div>
+         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v4.6</small></h2><span class="count">QR + bolinhas</span></div>
          <p class="sub">Enquadre <b>o quadro de respostas inteiro (40% da A4)</b>, incluindo o QR e os quatro quadradinhos pretos. A câmera identifica o modelo e lê todas as alternativas pelo visor da câmera — <b>sem fotografar nem gravar</b>.</p>
          <button id="startQrCamera" class="btn primary wide" type="button">📷 Iniciar correção automática</button>
          <div id="qrCameraBox" class="qr-camera" hidden>
@@ -82,7 +82,7 @@
          </div>
          <details id="entryReview" class="entry-review">
            <summary>Conferir alternativas reconhecidas <span id="entryCount" class="count">0 / 20 marcadas</span></summary>
-           <p class="help">As alternativas são preenchidas automaticamente pela câmera. Revise apenas linhas amarelas; questões em branco contam como erradas.</p>
+           <p class="help">As alternativas são preenchidas automaticamente pela câmera. Revise somente as linhas amarelas. Se a questão ficou vazia, use “Confirmar em branco”.</p>
            <div id="entryGrid" class="quick-answers" aria-label="Respostas reconhecidas automaticamente"></div>
            <div class="tools"><button id="clearAnswers" type="button" class="btn secondary">Limpar respostas</button></div>
          </details>
@@ -91,7 +91,7 @@
      <aside class="card instructions">
        <h3>Fluxo simplificado</h3>
        <ol><li>Enquadre somente o <b>cartão de respostas</b>, sem a folha inteira.</li><li>O QR identifica o modelo enquanto a câmera lê as bolinhas.</li><li>As respostas são preenchidas automaticamente, sem digitar.</li><li>Se alguma resposta ficar amarela, confira só aquela questão.</li><li>Toque em “Salvar nota” e a câmera abrirá para a próxima prova.</li></ol>
-       <div class="note"><b>Como funciona?</b><p>O QR identifica o modelo; a câmera analisa as marcações ao vivo no mesmo enquadramento, sem acionar o botão de fotografia. A folha precisa ser impressa novamente pela versão 4.1, com quatro pequenos quadrados de alinhamento dentro do cartão.</p></div>
+       <div class="note"><b>Como funciona?</b><p>O QR identifica o modelo; a câmera analisa as marcações ao vivo no mesmo enquadramento, sem acionar o botão de fotografia. Use a prova impressa com quatro pequenos quadrados dentro do cartão de respostas. Se ela já tem esses marcadores, não é necessário reimprimir.</p></div>
      </aside>
    </div>
  </section>

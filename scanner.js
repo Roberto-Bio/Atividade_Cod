@@ -1,4 +1,4 @@
-import{W,H,CORNERS,CARD_MARKERS,ANSWER_RECT,layout}from './core.js?v=4.5';
+import{W,H,CORNERS,CARD_MARKERS,ANSWER_RECT,layout}from './core.js?v=4.6';
 // All image-processing functions are pure and can be tested without a camera.
 export function detectMarkers(imageData){const{width:w,height:h,data}=imageData;const binary=new Uint8Array(w*h);for(let i=0,p=0;i<binary.length;i++,p+=4){const g=(data[p]*299+data[p+1]*587+data[p+2]*114)/1000;binary[i]=g<105?1:0;}
 const visited=new Uint8Array(w*h),queue=new Int32Array(w*h),byCorner=[[],[],[],[]];const maxDim=Math.max(w,h);const minSize=Math.max(6,maxDim*.007),maxSize=Math.max(32,maxDim*.065);
@@ -130,4 +130,45 @@ export function qrInsideCard(qrCenter,markers){
   // O QR fica no cabeçalho esquerdo do cartão, junto às marcações.
   return pos.x>=ANSWER_RECT.x+35&&pos.x<=ANSWER_RECT.x+370&&
     pos.y>=ANSWER_RECT.y-16&&pos.y<=ANSWER_RECT.y+214;
+}
+
+// v4.6: consolidação de 2–4 leituras reais do mesmo cartão.
+// Pequenas oscilações entre quadros não reiniciam a identificação da prova.
+// Divergências ficam destacadas para conferência; nunca são tratadas
+// silenciosamente como respostas certas.
+export function mergeCardReadings(readings,qCount){
+  if(!readings?.length)throw Error('Nenhuma leitura do cartão disponível.');
+  const answers=[],scores=[];
+  let uncertain=0,confirmed=0,conflicts=0;
+  for(let q=0;q<qCount;q++){
+    const counts=new Map();let blankCount=0,uncertainCount=0;
+    const measurements=[];
+    for(const reading of readings){
+      const answer=reading.answers?.[q]??null;
+      const s=reading.scores?.[q]||{};
+      if(answer!==null&&Number.isInteger(answer))counts.set(answer,(counts.get(answer)||0)+1);
+      if(s.blank===true)blankCount++;
+      if(s.uncertain===true)uncertainCount++;
+      if(Array.isArray(s.values))measurements.push(s.values);
+    }
+    const ranking=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
+    const top=ranking[0]||null;
+    // Quando existem leituras discordantes, conservar a mais frequente
+    // apenas como prévia e exigir conferência individual da questão.
+    const selected=top?top[0]:null;
+    const confirmedAnswer=top&&top[1]>=2;
+    const conflict=ranking.length>1;
+    const definitelyBlank=!top&&blankCount===readings.length;
+    const needsReview=selected!==null
+      ? (!confirmedAnswer||conflict||uncertainCount>readings.length/2)
+      : !definitelyBlank;
+    if(needsReview)uncertain++;
+    if(confirmedAnswer&&!needsReview)confirmed++;
+    if(conflict)conflicts++;
+    answers.push(selected);
+    scores.push({uncertain:needsReview,blank:definitelyBlank,confidence:top?top[1]/readings.length:blankCount/readings.length,
+      votes:top?top[1]:0,values:measurements.at(-1)||[]});
+  }
+  return {answers,scores,uncertain,confirmed,conflicts,marked:answers.filter(a=>a!==null).length,
+    frames:readings.length};
 }

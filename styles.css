@@ -52,3 +52,6 @@
 .entry-review[open] summary{margin-bottom:13px;}
 .answers-card .answer-actions{margin:8px 0 0;}
 .answers-card .answer-actions .btn.primary{font-size:15px;min-height:52px;}
+
+/* v4.6: confirmar respostas realmente em branco, sem forçar a escolha de letra. */
+.quick-blank{border:1px solid #e0b851;background:#fff8e6;color:#855100;border-radius:8px;padding:6px 10px;margin-top:7px;font-size:12px;font-weight:750;width:100%;cursor:pointer;}
