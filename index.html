@@ -9,13 +9,13 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" onerror="var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';document.head.appendChild(f)"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
- <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s)"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
- <script type="module" src="app.js?v=4.2"></script>
+ <script type="module" src="app.js?v=4.3"></script>
 </head>
 <body>
-<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 4.1 · leitura automática</span><span>PC + Android</span></div></div></header>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 4.3 · leitor QR aprimorado</span><span>PC + Android</span></div></div></header>
 <main class="container">
  <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, a câmera lê o QR Code e reconhece as bolinhas ao vivo, sem fotografar nem digitar as alternativas.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
@@ -53,7 +53,7 @@
          <button id="startQrCamera" class="btn primary wide" type="button">📷 Iniciar correção automática</button>
          <div id="qrCameraBox" class="qr-camera" hidden>
             <video id="qrVideo" autoplay playsinline muted></video><div class="qr-target" aria-hidden="true"></div>
-            <div class="qr-camera-caption">Enquadre QR + quadro de bolinhas + quatro quadrados pretos. Segure firme.</div>
+            <div class="qr-camera-caption">Aponte primeiro para o QR; depois mostre os quatro quadrados pretos e as respostas.</div>
             <button id="stopQrCamera" class="btn secondary" type="button">Fechar câmera</button>
          </div>
          <div class="tools qr-tools">

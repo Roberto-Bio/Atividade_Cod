@@ -1,11 +1,11 @@
-import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade}from './core.js?v=4.1';
-import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.1';
-import{detectCardMarkers,readCardAnswers,qrInsideCard}from './scanner.js?v=4.1';
+import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.1';
+import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.3';
+import{detectCardMarkers,readCardAnswers,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.1';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
 let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
-let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0};
+let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0};
 let entry={version:null,answers:[],uncertain:[],source:null};
 function fmtPoint(n){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
@@ -42,7 +42,7 @@ function resetQrEntry(){
   entry={version:null,answers:[],uncertain:[],source:null};
   $('entryCard').hidden=true;
   $('studentName').value='';
-  qrCamera.lastSignature='';qrCamera.stableCount=0;
+  qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;
   qrMessage('Posicione o quadro de respostas inteiro no visor, com QR e os quatro quadrados pretos visíveis.');
 }
 function stopQrCamera(){
@@ -52,12 +52,13 @@ function stopQrCamera(){
   const video=$('qrVideo');video.pause();video.srcObject=null;
   $('qrCameraBox').hidden=true;
   $('startQrCamera').hidden=false;
-  qrCamera.busy=false;qrCamera.lastSignature='';qrCamera.stableCount=0;
+  qrCamera.busy=false;qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;
 }
 function makeDetector(){
   if(!('BarcodeDetector' in window))return null;
   try{return new window.BarcodeDetector({formats:['qr_code']});}catch{return null;}
 }
+// Tenta reconhecer o QR por dois métodos: detector nativo e jsQR.
 async function decodeQrCanvas(canvas,detector){
   if(detector){try{
     const list=await detector.detect(canvas),found=list.find(x=>x.rawValue);
@@ -66,16 +67,48 @@ async function decodeQrCanvas(canvas,detector){
         found.boundingBox?{x:found.boundingBox.x+found.boundingBox.width/2,y:found.boundingBox.y+found.boundingBox.height/2}:null;
       return {data:found.rawValue,center};
     }
-  }catch(e){console.warn('Detector QR nativo não disponível',e);}}
+  }catch(e){console.warn('Detector QR nativo indisponível:',e);}}
   if(!window.jsQR)return null;
-  const data=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height);
+  const context=canvas.getContext('2d',{willReadFrequently:true});
+  const data=context.getImageData(0,0,canvas.width,canvas.height);
   const found=window.jsQR(data.data,data.width,data.height,{inversionAttempts:'attemptBoth'});
   if(!found)return null;
   const loc=found.location;
-  const ps=loc?[loc.topLeftCorner,loc.topRightCorner,loc.bottomRightCorner,loc.bottomLeftCorner].filter(Boolean):[];
-  const center=ps.length?{x:ps.reduce((a,v)=>a+v.x,0)/ps.length,y:ps.reduce((a,v)=>a+v.y,0)/ps.length}:null;
-  return{data:found.data,center};
+  const pts=loc?[loc.topLeftCorner,loc.topRightCorner,loc.bottomRightCorner,loc.bottomLeftCorner].filter(Boolean):[];
+  const center=pts.length?{x:pts.reduce((a,v)=>a+v.x,0)/pts.length,y:pts.reduce((a,v)=>a+v.y,0)/pts.length}:null;
+  return {data:found.data,center};
 }
+// Com o cartão visível, recorta só a posição impressa do QR e amplia
+// a imagem para leitura mais rápida, sem mudar o papel já impresso.
+async function decodeQrFromCard(frame,foundMarkers,detector){
+  if(!foundMarkers)return null;
+  const map=homography(CARD_MARKERS,foundMarkers);
+  const R=ANSWER_RECT;
+  const bounds=[
+    {x:R.x+56,y:R.y+11},
+    {x:R.x+258,y:R.y+11},
+    {x:R.x+258,y:R.y+177},
+    {x:R.x+56,y:R.y+177}
+  ].map(p=>projectPoint(map,p.x,p.y));
+  const minX=Math.max(0,Math.floor(Math.min(...bounds.map(p=>p.x))-12));
+  const minY=Math.max(0,Math.floor(Math.min(...bounds.map(p=>p.y))-12));
+  const maxX=Math.min(frame.width,Math.ceil(Math.max(...bounds.map(p=>p.x))+12));
+  const maxY=Math.min(frame.height,Math.ceil(Math.max(...bounds.map(p=>p.y))+12));
+  const width=maxX-minX,height=maxY-minY;
+  if(width<32||height<32)return null;
+  const crop=document.createElement('canvas');
+  const magnification=Math.min(3,Math.max(1,420/Math.max(width,height)));
+  crop.width=Math.max(80,Math.round(width*magnification));
+  crop.height=Math.max(80,Math.round(height*magnification));
+  crop.getContext('2d',{willReadFrequently:true}).drawImage(frame,minX,minY,width,height,0,0,crop.width,crop.height);
+  const decoded=await decodeQrCanvas(crop,detector);
+  if(!decoded)return null;
+  return {...decoded,center:decoded.center?{
+    x:minX+decoded.center.x*width/crop.width,
+    y:minY+decoded.center.y*height/crop.height
+  }:null};
+}
+
 function validateQr(text){
   const obj=parsePayload(text);
   if(!obj)throw Error('QR não pertence ao ProvaQR.');
@@ -154,10 +187,10 @@ async function startQrCamera(){
     stage='play';
     await video.play();
     qrCamera.active=true;qrCamera.busy=false;qrCamera.lastAttempt=0;
-    qrCamera.lastSignature='';qrCamera.stableCount=0;
+    qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;
     qrCamera.detector=makeDetector();
     $('startQrCamera').hidden=true;
-    qrMessage('Câmera autorizada. Enquadre QR e os quatro marcadores do cartão de respostas.');
+    qrMessage(qrCamera.detector||window.jsQR?'Câmera pronta. Aponte para o QR e mostre o cartão de respostas inteiro.':'A câmera abriu, mas a biblioteca de leitura QR não carregou. Confira sua conexão com a internet e atualize a página.');
     qrCamera.frame=requestAnimationFrame(scanCameraFrame);
   }catch(err){
     console.error('ProvaQR câmera Android:',err);
@@ -167,45 +200,92 @@ async function startQrCamera(){
 }
 async function scanCameraFrame(now){
   if(!qrCamera.active)return;
-  if(qrCamera.busy||now-qrCamera.lastAttempt<380){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
+  if(qrCamera.busy||now-qrCamera.lastAttempt<400){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
   const video=$('qrVideo');
   if(video.readyState<2||!video.videoWidth){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
-  qrCamera.busy=true;qrCamera.lastAttempt=now;
+  qrCamera.busy=true;qrCamera.lastAttempt=now;qrCamera.frameIndex++;
   const canvas=document.createElement('canvas');
-  const scale=Math.min(1,1280/video.videoWidth);canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+  const scale=Math.min(1,1280/video.videoWidth);
+  canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
   const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(video,0,0,canvas.width,canvas.height);
   try{
-    const qr=await decodeQrCanvas(canvas,qrCamera.detector);
+    // O QR pode ser lido próximo à câmera e, na sequência, o professor afasta
+    // o mesmo cartão para mostrar as bolinhas; não exigimos o QR em cada frame.
+    if(!qrCamera.detector&&!window.jsQR){
+      qrMessage('Leitor de QR indisponível: a biblioteca jsQR não carregou. Atualize a página com internet ativa.');
+      return;
+    }
+    let markers=null;
+    let qr=await decodeQrCanvas(canvas,qrCamera.detector);
+    if(!qr&&(!qrCamera.qrMatch||qrCamera.frameIndex%3===0)){
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+      markers=detectCardMarkers(pixels);
+      if(markers)qr=await decodeQrFromCard(canvas,markers,qrCamera.detector);
+    }
     if(!qrCamera.active)return;
-    if(!qr){qrCamera.stableCount=0;qrMessage('Procurando o QR Code... mantenha o cartão inteiro no visor, não apenas o QR.');}
-    else{
-      const version=validateQr(qr.data),pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-      const markers=detectCardMarkers(pixels);
-      if(!markers){qrCamera.stableCount=0;qrMessage(`Modelo ${version.id} detectado. Afastar um pouco: preciso enxergar os QUATRO quadrados pretos do cartão.`);}
-      else if(!qrInsideCard(qr.center,markers)){qrCamera.stableCount=0;qrMessage('QR lido, mas o enquadramento não corresponde ao cartão. Centralize o quadro completo.');}
-      else{
-        const result=readCardAnswers(pixels,markers,project.qCount,project.aCount);
-        const marked=result.answers.filter(x=>x!==null).length;
-        if(!marked){qrCamera.stableCount=0;qrMessage(`Modelo ${version.id} reconhecido. Ainda não identifiquei bolinhas marcadas; aproxime o cartão ou melhore a luz.`);}
-        else{
-          const signature=version.id+':'+result.answers.map(a=>a===null?'-':a).join('')+':'+result.scores.map(a=>a.uncertain?'!':'.').join('');
-          qrCamera.stableCount=qrCamera.lastSignature===signature?qrCamera.stableCount+1:1;
-          qrCamera.lastSignature=signature;
-          qrMessage(`Modelo ${version.id} • ${marked}/${project.qCount} respostas • alinhando ${qrCamera.stableCount}/3. Mantenha firme.`);
-          if(qrCamera.stableCount>=3){
-            selectVersion(version,true,result.answers,result.scores.map(s=>s.uncertain));
-            notify(`${marked} marcações reconhecidas automaticamente. Confira e salve a nota.`);
-            return;
-          }
-        }
-      }
+    if(qr){
+      const version=validateQr(qr.data);
+      if(qrCamera.qrMatch?.id!==version.id){qrCamera.stableCount=0;qrCamera.lastSignature='';}
+      qrCamera.qrMatch=version;qrCamera.qrSeenAt=performance.now();
+    }
+    if(!qrCamera.qrMatch){
+      qrMessage('Procurando QR Code. Aproxime o celular por um instante; depois mostre o quadro de respostas completo.');
+      qrCamera.stableCount=0;
+      return;
+    }
+    const version=qrCamera.qrMatch;
+    // Expira a versão guardada depois de 30 segundos sem nenhuma nova leitura.
+    // Assim evitamos usar uma prova anterior por engano.
+    if(performance.now()-qrCamera.qrSeenAt>30000){
+      qrCamera.qrMatch=null;qrCamera.stableCount=0;
+      qrMessage('Leitura expirou. Aponte novamente para o QR deste cartão.');
+      return;
+    }
+    if(!markers){
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+      markers=detectCardMarkers(pixels);
+    }
+    if(!markers){
+      qrCamera.stableCount=0;
+      qrMessage(`✓ QR LIDO — Modelo ${version.id}. Agora afaste até mostrar os 4 quadrados pretos do cartão.`);
+      return;
+    }
+    if(qr?.center&&!qrInsideCard(qr.center,markers)){
+      qrCamera.stableCount=0;
+      qrMessage(`✓ Modelo ${version.id} identificado. Centralize o quadro completo, com os quatro marcadores visíveis.`);
+      return;
+    }
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+    const result=readCardAnswers(pixels,markers,project.qCount,project.aCount);
+    const marked=result.answers.filter(x=>x!==null).length;
+    if(!marked){
+      qrCamera.stableCount=0;
+      qrMessage(`✓ Modelo ${version.id} • quadro localizado, mas nenhuma bolinha foi reconhecida. Aproxime um pouco e evite reflexos.`);
+      return;
+    }
+    if(result.uncertain>Math.max(2,Math.floor(project.qCount*.35))){
+      qrCamera.stableCount=0;
+      qrMessage(`✓ Modelo ${version.id} • ${marked} marcações, ${result.uncertain} dúvidas. Melhore a luz e mantenha a câmera paralela ao papel.`);
+      return;
+    }
+    const signature=version.id+':'+result.answers.map(a=>a===null?'-':a).join('')+':'+result.scores.map(a=>a.uncertain?'!':'.').join('');
+    qrCamera.stableCount=qrCamera.lastSignature===signature?qrCamera.stableCount+1:1;
+    qrCamera.lastSignature=signature;
+    qrMessage(`✓ Modelo ${version.id} • ${marked}/${project.qCount} respostas • conferindo ${qrCamera.stableCount}/2…`);
+    if(qrCamera.stableCount>=2){
+      selectVersion(version,true,result.answers,result.scores.map(s=>s.uncertain));
+      notify(`${marked} respostas reconhecidas. Confira as dúvidas e salve a nota.`);
+      return;
     }
   }catch(e){
     qrCamera.stableCount=0;
-    qrMessage(`Leitura não concluída: ${e.message}`);
-  }finally{qrCamera.busy=false;}
-  if(qrCamera.active)qrCamera.frame=requestAnimationFrame(scanCameraFrame);
+    qrMessage(`Diagnóstico da leitura: ${e.message}`);
+  }finally{
+    qrCamera.busy=false;
+    if(qrCamera.active)qrCamera.frame=requestAnimationFrame(scanCameraFrame);
+  }
 }
+
 $('startQrCamera').addEventListener('click',handle(startQrCamera));
 $('stopQrCamera').addEventListener('click',stopQrCamera);
 $('newQr').addEventListener('click',handle(async()=>{resetQrEntry();await startQrCamera();}));

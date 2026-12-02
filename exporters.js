@@ -60,10 +60,15 @@ function answerSection(c,project,version,qr){
   c.fillStyle='#ffffff';c.strokeStyle='#b6c9d3';c.lineWidth=2;
   roundRect(c,R.x,R.y,R.w,R.h,18);c.fill();c.stroke();
   c.fillStyle=COLORS.teal;c.fillRect(R.x+1,R.y+1,8,115);
-  c.drawImage(qr,R.x+70,R.y+23,144,144);
-  c.fillStyle=COLORS.ink;c.font='bold 31px Arial';c.fillText('QUADRO DE RESPOSTAS',R.x+242,R.y+56);
-  c.font='bold 24px Arial';c.fillText(`MODELO ${version.id}  |  ${project.qCount} questões`,R.x+242,R.y+96);
-  c.fillStyle=COLORS.muted;c.font='20px Arial';c.fillText('Pinte completamente apenas uma bolinha por questão.',R.x+242,R.y+132);
+  // Dar ao QR zona branca de respiro (quiet zone) em relação aos
+  // marcadores pretos e evitar interpolação borrada na impressão.
+  c.fillStyle='#ffffff';c.fillRect(R.x+81,R.y+9,170,160);
+  const previousSmoothing=c.imageSmoothingEnabled;c.imageSmoothingEnabled=false;
+  c.drawImage(qr,R.x+94,R.y+22,144,144);
+  c.imageSmoothingEnabled=previousSmoothing;
+  c.fillStyle=COLORS.ink;c.font='bold 31px Arial';c.fillText('QUADRO DE RESPOSTAS',R.x+265,R.y+56);
+  c.font='bold 24px Arial';c.fillText(`MODELO ${version.id}  |  ${project.qCount} questões`,R.x+265,R.y+96);
+  c.fillStyle=COLORS.muted;c.font='20px Arial';c.fillText('Pinte completamente apenas uma bolinha por questão.',R.x+265,R.y+132);
   c.fillStyle=COLORS.border;c.fillRect(R.x+30,R.y+174,R.w-60,2);
   c.textAlign='center';c.fillStyle=COLORS.ink;c.font='bold 19px Arial';
   const columnGroups=l.columns===1?[l.cells]:[l.cells.filter(row=>row.col===0),l.cells.filter(row=>row.col===1)];
