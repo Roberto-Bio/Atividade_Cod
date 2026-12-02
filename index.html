@@ -13,7 +13,7 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script type="module" src="app.js?v=5.2"></script>
+ <script type="module" src="app.js?v=5.3"></script>
 </head>
 <body>
 <header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.2 · nuvem e conta</span><span>PC + Android</span></div></div></header>
@@ -83,7 +83,7 @@
          </div>
          <details id="entryReview" class="entry-review">
            <summary>Conferir alternativas reconhecidas <span id="entryCount" class="count">0 / 20 marcadas</span></summary>
-           <p class="help">As alternativas são preenchidas automaticamente pela câmera. Revise somente as linhas amarelas. Se a questão ficou vazia, use “Confirmar em branco”.</p>
+           <p class="help">As alternativas são preenchidas automaticamente pela câmera. Revise somente as linhas amarelas. Questão em branco ou com mais de uma alternativa marcada vale zero automaticamente. Não é necessário selecionar uma resposta.</p>
            <div id="entryGrid" class="quick-answers" aria-label="Respostas reconhecidas automaticamente"></div>
            <div class="tools"><button id="clearAnswers" type="button" class="btn secondary">Limpar respostas</button></div>
          </details>
@@ -91,7 +91,7 @@
      </div>
      <aside class="card instructions">
        <h3>Fluxo simplificado</h3>
-       <ol><li>Enquadre somente o <b>cartão de respostas</b>, sem a folha inteira.</li><li>O QR identifica o modelo enquanto a câmera lê as bolinhas.</li><li>As respostas são preenchidas automaticamente, sem digitar.</li><li>Se alguma resposta ficar amarela, confira só aquela questão.</li><li>Toque em “Salvar nota” e a câmera abrirá para a próxima prova.</li></ol>
+       <ol><li>Enquadre somente o <b>cartão de respostas</b>, sem a folha inteira.</li><li>O QR identifica o modelo enquanto a câmera lê as bolinhas.</li><li>As respostas são preenchidas automaticamente, sem digitar.</li><li>Questões em branco ou com duas marcações são consideradas erradas automaticamente; se o enquadramento falhar, o leitor pede nova leitura.</li><li>Toque em “Salvar nota” e a câmera abrirá para a próxima prova.</li></ol>
        <div class="note"><b>Como funciona?</b><p>O QR identifica o modelo; a câmera analisa as marcações ao vivo no mesmo enquadramento, sem acionar o botão de fotografia. Use a prova impressa com quatro pequenos quadrados dentro do cartão de respostas. Se ela já tem esses marcadores, não é necessário reimprimir.</p></div>
      </aside>
    </div>

@@ -1,6 +1,6 @@
 import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=5.0';
 import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=5.0';
-import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=5.0';
+import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=5.3';
 import{isCloudConfigured,initializeCloudClient,ensureGradeIds,newGradeId,mergeResults,getCloudRows,sendCloudRows}from './cloud-sync.js?v=5.2';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
@@ -18,7 +18,7 @@ let cloudRecoveryActive=false;
 const cleanId=ensureGradeIds(grades);grades=cleanId.grades;
 if(cleanId.changed)localStorage.setItem(gradeKey,JSON.stringify(grades));
 let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:'',readings:[],lastReadAt:0};
-let entry={version:null,answers:[],uncertain:[],source:null};
+let entry={version:null,answers:[],uncertain:[],statuses:[],source:null};
 function fmtPoint(n){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}
 function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
@@ -53,7 +53,7 @@ for(const id of ['importProject','importPhoneProject'])$(id).addEventListener('c
 // V4.1: leitura óptica no visor da câmera, sem fotografia manual nem gravação.
 function qrMessage(text){$('qrStatus').textContent=text;}
 function resetQrEntry(){
-  entry={version:null,answers:[],uncertain:[],source:null};
+  entry={version:null,answers:[],uncertain:[],statuses:[],source:null};
   $('entryCard').hidden=true;
   $('studentName').value='';
   qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;qrCamera.readings=[];qrCamera.lastReadAt=0;
@@ -139,11 +139,12 @@ function validateQr(text){
   if(!version)throw Error(`Modelo ${obj.version} não encontrado no projeto privado.`);
   return version;
 }
-function selectVersion(version,fromQr,answers=null,uncertain=null){
+function selectVersion(version,fromQr,answers=null,uncertain=null,statuses=null){
   stopQrCamera();
   entry.version=version;
   entry.answers=answers||Array(version.questions.length).fill(null);
   entry.uncertain=uncertain||Array(version.questions.length).fill(false);
+  entry.statuses=statuses||Array(version.questions.length).fill('manual');
   entry.source=answers?'camera':'manual';
   $('scanVersion').value=version.id;
   $('entryModelTitle').textContent=`Modelo ${version.id}`;
@@ -153,8 +154,8 @@ function selectVersion(version,fromQr,answers=null,uncertain=null){
   $('studentName').value='';
   $('studentName').placeholder=`Aluno ${String(grades.length+1).padStart(3,'0')} (ou digite o nome)`;
   renderEntryGrid();
-  $('entryReview').open=Boolean(entry.uncertain.some(Boolean))||!fromQr;
-  qrMessage(fromQr?`✓ Modelo ${version.id}: respostas reconhecidas pela câmera. Confira apenas as dúvidas destacadas e salve.`:
+  $('entryReview').open=!fromQr; // Leitura óptica válida: sem exigir escolha manual
+  qrMessage(fromQr?`✓ Modelo ${version.id}: correção pronta. Respostas em branco ou múltiplas recebem zero; salve a nota.`:
     `Modelo ${version.id} escolhido manualmente. Utilize esta opção somente se a leitura óptica falhar.`);
   $('entryCard').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -290,14 +291,12 @@ async function scanCameraFrame(now){
     qrCamera.readings=qrCamera.readings.slice(-4);
     qrCamera.lastReadAt=currentTime;
     const merged=mergeCardReadings(qrCamera.readings,version.questions.length);
-    qrMessage(`✓ Modelo ${version.id} • ${merged.marked}/${project.qCount} marcadas • ${merged.frames}/2 leituras rápidas${merged.uncertain?` • ${merged.uncertain} para conferir`:''}`);
-    // Duas capturas bastam quando não há divergência. Após 4 quadros,
-    // exibir o resultado mesmo que haja dúvidas, sem travar o aplicativo.
-    if(merged.frames>=2&&(merged.uncertain===0||merged.frames>=4)){
-      selectVersion(version,true,merged.answers,merged.scores.map(s=>s.uncertain));
-      notify(merged.uncertain
-        ?`Nota provisória exibida. Confira ${merged.uncertain} marcação(ões) destacada(s) antes de salvar.`
-        :`${merged.marked} respostas reconhecidas. Confira a nota e salve.`);
+    qrMessage(`✓ Modelo ${version.id} · ${merged.marked} respostas únicas · ${merged.blankCount} em branco · ${merged.multipleCount} múltiplas${merged.uncertain?` · Ajuste o enquadramento (${merged.uncertain} leitura(s) incerta(s))`:''}`);
+    // Somente falhas da câmera exigem nova leitura. Branco e duas marcas
+    // são respostas INVÁLIDAS, contabilizadas automaticamente como erro.
+    if(merged.frames>=2&&merged.uncertain===0){
+      selectVersion(version,true,merged.answers,merged.scores.map(()=>false),merged.scores.map(s=>s.status));
+      notify(`${merged.marked} respostas únicas, ${merged.blankCount} em branco e ${merged.multipleCount} com várias marcações. Nota calculada; salve.`);
       return;
     }
   }catch(e){
@@ -352,7 +351,8 @@ function renderEntryGrid(){
       const b=document.createElement('button');b.type='button';b.className='quick-letter';b.dataset.q=String(i);b.dataset.a=String(j);b.textContent=ALPHABET[j];b.setAttribute('aria-label',`Questão ${i+1}: alternativa ${ALPHABET[j]}`);b.setAttribute('aria-pressed','false');letters.append(b);
     }
     const blank=document.createElement('button');blank.type='button';blank.className='quick-blank';blank.dataset.blank=String(i);blank.textContent='Confirmar em branco';blank.title='Use somente se o aluno deixou essa questão sem marcação';
-    row.append(number,letters,blank);grid.append(row);
+    const invalidTag=document.createElement('span');invalidTag.className='invalid-result';invalidTag.setAttribute('aria-live','off');
+    row.append(number,letters,blank,invalidTag);grid.append(row);
   }
   updateGradePreview();
 }
@@ -362,32 +362,39 @@ function updateGradePreview(){
     b.setAttribute('aria-pressed',String(entry.answers[Number(b.dataset.q)]===Number(b.dataset.a)));
   }
   for(const b of $('entryGrid').querySelectorAll('[data-blank]')){
-    b.hidden=!(entry.uncertain[Number(b.dataset.blank)]&&entry.answers[Number(b.dataset.blank)]===null);
+    b.hidden=entry.source==='camera'||!(entry.uncertain[Number(b.dataset.blank)]&&entry.answers[Number(b.dataset.blank)]===null);
   }
   for(const r of $('entryGrid').querySelectorAll('.quick-row')){
     const i=Number(r.dataset.index),flag=Boolean(entry.uncertain[i]);
+    const status=entry.statuses[i];
     r.classList.toggle('optical-uncertain',flag);
-    r.title=flag?'Leitura incerta: confira no papel e toque na alternativa correta.':'';
+    r.classList.toggle('invalid-response',status==='blank'||status==='multiple');
+    const tag=r.querySelector('.invalid-result');
+    if(tag)tag.textContent=status==='multiple'?'Duas ou mais marcações · 0 ponto':status==='blank'?'Em branco · 0 ponto':'';
+    r.title=flag?'Imagem pouco nítida; reenquadre o cartão.':'';
   }
   const marked=entry.answers.filter(a=>a!==null).length;
   const correct=entry.answers.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
   const maxValue=normalizeExamValue(project),note=fmtPoint(calculateGrade(correct,version.questions.length,maxValue));
   $('entryCount').textContent=`${marked} / ${version.questions.length} marcadas`;
   const pending=entry.uncertain.filter(Boolean).length;
-  $('liveResult').textContent=`${correct} acertos · ${pending?'Nota provisória':'Nota'} ${note} / ${fmtPoint(maxValue)} pontos · ${version.questions.length-marked} em branco${pending?` · ${pending} dúvida(s) a conferir`:''}`;
+  const blanks=entry.statuses.filter(x=>x==='blank').length;
+  const multiples=entry.statuses.filter(x=>x==='multiple').length;
+  const invalidSummary=entry.source==='camera'?` · ${blanks} em branco · ${multiples} múltipla(s) (zero ponto)`:` · ${version.questions.length-marked} sem resposta`;
+  $('liveResult').textContent=`${correct} acertos · ${pending?'Aguardando leitura nítida':'Nota'} ${note} / ${fmtPoint(maxValue)} pontos${invalidSummary}${pending?` · ${pending} pendência(s) da câmera`:''}`;
   $('saveGrade').disabled=pending>0||(marked===0&&entry.source==='manual');
 }
 $('entryGrid').addEventListener('click',e=>{
   const blank=e.target.closest('button[data-blank]');
-  if(blank&&entry.version){const question=Number(blank.dataset.blank);entry.answers[question]=null;entry.uncertain[question]=false;updateGradePreview();return;}
+  if(blank&&entry.version){const question=Number(blank.dataset.blank);entry.answers[question]=null;entry.uncertain[question]=false;entry.statuses[question]='blank';updateGradePreview();return;}
   const b=e.target.closest('button[data-q][data-a]');if(!b||!entry.version)return;
   const question=Number(b.dataset.q),alternative=Number(b.dataset.a);
   // Clicar na alternativa marcada novamente deixa a questão sem resposta.
   entry.answers[question]=entry.answers[question]===alternative?null:alternative;
-  entry.uncertain[question]=false;
+  entry.uncertain[question]=false;entry.statuses[question]=entry.answers[question]===null?'blank':'single';
   updateGradePreview();
 });
-$('clearAnswers').addEventListener('click',()=>{if(!entry.version)return;entry.answers.fill(null);entry.uncertain.fill(false);updateGradePreview();});
+$('clearAnswers').addEventListener('click',()=>{if(!entry.version)return;entry.answers.fill(null);entry.uncertain.fill(false);entry.statuses.fill('blank');updateGradePreview();});
 $('saveGrade').addEventListener('click',handle(async()=>{
   const version=entry.version;if(!version){notify('Primeiro leia o QR Code ou selecione um modelo.');return;}
   const name=$('studentName').value.trim()||`Aluno ${String(grades.length+1).padStart(3,'0')}`;
@@ -395,10 +402,10 @@ $('saveGrade').addEventListener('click',handle(async()=>{
   const responses=entry.answers.slice();
   const marked=responses.filter(x=>x!==null).length;
   if(!marked&&entry.source!=='camera'){notify('Marque ao menos uma resposta.');return;}
-  if(marked<version.questions.length&&!confirm(`${version.questions.length-marked} questão(ões) estão sem resposta. Salvar mesmo assim?`))return;
+  if(entry.source!=='camera'&&marked<version.questions.length&&!confirm(`${version.questions.length-marked} questão(ões) estão sem resposta. Salvar mesmo assim?`))return;
   const correct=responses.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
   const maxValue=normalizeExamValue(project);
-  const obj={id:newGradeId(),examId:project.id,title:project.title,student:name,version:version.id,correct,total:version.questions.length,score:calculateGrade(correct,version.questions.length,maxValue),maxScore:maxValue,responses,date:new Date().toISOString()};
+  const obj={id:newGradeId(),examId:project.id,title:project.title,student:name,version:version.id,correct,total:version.questions.length,score:calculateGrade(correct,version.questions.length,maxValue),maxScore:maxValue,responses,invalidBlank:entry.statuses.filter(x=>x==='blank').length,invalidMultiple:entry.statuses.filter(x=>x==='multiple').length,date:new Date().toISOString()};
   grades.push(obj);persistGrades();renderGrades();
   if(cloudUser)void syncCloudNow();
   resetQrEntry();

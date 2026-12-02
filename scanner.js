@@ -1,4 +1,4 @@
-import{W,H,CORNERS,CARD_MARKERS,ANSWER_RECT,layout}from './core.js?v=4.6';
+import{W,H,CORNERS,CARD_MARKERS,ANSWER_RECT,layout}from './core.js?v=5.3';
 // All image-processing functions are pure and can be tested without a camera.
 export function detectMarkers(imageData){const{width:w,height:h,data}=imageData;const binary=new Uint8Array(w*h);for(let i=0,p=0;i<binary.length;i++,p+=4){const g=(data[p]*299+data[p+1]*587+data[p+2]*114)/1000;binary[i]=g<105?1:0;}
 const visited=new Uint8Array(w*h),queue=new Int32Array(w*h),byCorner=[[],[],[],[]];const maxDim=Math.max(w,h);const minSize=Math.max(6,maxDim*.007),maxSize=Math.max(32,maxDim*.065);
@@ -91,7 +91,7 @@ export function readCardAnswers(imageData,foundMarkers,qCount,aCount){
   const answers=[],scores=[];
   function grayAt(x,y){const px=Math.round(x),py=Math.round(y);if(px<0||py<0||px>=w||py>=h)return null;const k=(py*w+px)*4;return data[k]*.299+data[k+1]*.587+data[k+2]*.114;}
   for(const row of layout(qCount,aCount).cells){
-    const values=[];
+    const values=[];let samplingFailed=false;
     for(const b of row.bubbles){
       const center=projectPoint(transform,b.x,b.y);
       const edgeX=projectPoint(transform,b.x+b.radius,b.y);
@@ -108,20 +108,35 @@ export function readCardAnswers(imageData,foundMarkers,qCount,aCount){
         if(d<=r*.55){inSum+=g;inN++;}
         else if(d>=r*1.28&&d<=r*1.85){outSum+=g;outN++;}
       }
-      if(!inN||!outN){values.push(0);continue;}
+      if(!inN||!outN){samplingFailed=true;values.push(NaN);continue;}
       const inner=inSum/inN,background=outSum/outN;
       const diff=background-inner;
       const contrast=diff/Math.max(65,background);
       values.push(diff>=18?Math.max(0,contrast):0);
     }
-    const ranked=values.map((v,i)=>({v,i})).sort((p,q)=>q.v-p.v);
-    const top=ranked[0],second=ranked[1];
-    const selected=top.v>=.22&&top.v-second.v>=.13?top.i:null;
-    const ambiguous=(top.v>=.14&&selected===null)||(selected!==null&&(top.v<.34||second.v>.16));
-    answers.push(selected);
-    scores.push({values,uncertain:ambiguous,blank:top.v<.14});
+    const classified=samplingFailed?{answer:null,status:'unreadable'}:classifyMarkValues(values);
+    answers.push(classified.answer);
+    scores.push({values,status:classified.status,uncertain:classified.status==='unreadable',
+      blank:classified.status==='blank',multiple:classified.status==='multiple'});
   }
   return {answers,scores,uncertain:scores.filter(x=>x.uncertain).length};
+}
+
+// Regra pedagógica da prova: 0 marcas = erro; 2+ marcas = erro.
+// Contraste insuficiente é FALHA DE LEITURA, e não erro do estudante.
+// Retorna uma resposta apenas quando há uma marcação única inequívoca.
+export function classifyMarkValues(values){
+  if(!Array.isArray(values)||!values.length||values.some(v=>!Number.isFinite(v)||v<0))
+    return {answer:null,status:'unreadable'};
+  const ranked=values.map((v,i)=>({v,i})).sort((a,b)=>b.v-a.v);
+  const top=ranked[0],second=ranked[1]||{v:0};
+  const strong=ranked.filter(x=>x.v>=.22);
+  const possible=ranked.filter(x=>x.v>=.17);
+  if(strong.length>=2)return {answer:null,status:'multiple'};
+  if(strong.length===1&&possible.length===1&&top.v-second.v>=.13)
+    return {answer:top.i,status:'single'};
+  if(top.v<.14)return {answer:null,status:'blank'};
+  return {answer:null,status:'unreadable'};
 }
 
 export function qrInsideCard(qrCenter,markers){
@@ -139,36 +154,36 @@ export function qrInsideCard(qrCenter,markers){
 export function mergeCardReadings(readings,qCount){
   if(!readings?.length)throw Error('Nenhuma leitura do cartão disponível.');
   const answers=[],scores=[];
-  let uncertain=0,confirmed=0,conflicts=0;
+  let uncertain=0,confirmed=0,conflicts=0,blankCount=0,multipleCount=0;
   for(let q=0;q<qCount;q++){
-    const counts=new Map();let blankCount=0,uncertainCount=0;
-    const measurements=[];
+    const votes=new Map(),measurements=[];
     for(const reading of readings){
-      const answer=reading.answers?.[q]??null;
-      const s=reading.scores?.[q]||{};
-      if(answer!==null&&Number.isInteger(answer))counts.set(answer,(counts.get(answer)||0)+1);
-      if(s.blank===true)blankCount++;
-      if(s.uncertain===true)uncertainCount++;
+      const answer=reading.answers?.[q]??null,s=reading.scores?.[q]||{};
       if(Array.isArray(s.values))measurements.push(s.values);
+      // Compatibilidade: leituras antigas sem "status" continuam aceitas.
+      const status=['single','blank','multiple','unreadable'].includes(s.status)?s.status:
+        s.uncertain?'unreadable':s.blank&&answer===null?'blank':
+        Number.isInteger(answer)?'single':'unreadable';
+      const key=status==='single'&&Number.isInteger(answer)?`s:${answer}`:status;
+      votes.set(key,(votes.get(key)||0)+1);
     }
-    const ranking=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
-    const top=ranking[0]||null;
-    // Quando existem leituras discordantes, conservar a mais frequente
-    // apenas como prévia e exigir conferência individual da questão.
-    const selected=top?top[0]:null;
-    const confirmedAnswer=top&&top[1]>=2;
-    const conflict=ranking.length>1;
-    const definitelyBlank=!top&&blankCount===readings.length;
-    const needsReview=selected!==null
-      ? (!confirmedAnswer||conflict||uncertainCount>readings.length/2)
-      : !definitelyBlank;
-    if(needsReview)uncertain++;
-    if(confirmedAnswer&&!needsReview)confirmed++;
-    if(conflict)conflicts++;
-    answers.push(selected);
-    scores.push({uncertain:needsReview,blank:definitelyBlank,confidence:top?top[1]/readings.length:blankCount/readings.length,
-      votes:top?top[1]:0,values:measurements.at(-1)||[]});
+    const ranking=[...votes.entries()].filter(([k])=>k!=='unreadable').sort((a,b)=>b[1]-a[1]);
+    const top=ranking[0]||null,next=ranking[1]||null;
+    // Só aceita concordância repetida SEM evidências contraditórias.
+    // Se uma leitura vê duas marcas e outra vê uma, continua lendo: NÃO escolhe uma letra.
+    const decisiveConflict=ranking.length>1;
+    const isConfirmed=Boolean(top)&&top[1]>=2&&!decisiveConflict;
+    const status=isConfirmed?(top[0].startsWith('s:')?'single':top[0]):'unreadable';
+    const answer=status==='single'?Number(top[0].slice(2)):null;
+    const needsReview=status==='unreadable';
+    if(needsReview)uncertain++;else confirmed++;
+    if(decisiveConflict)conflicts++;
+    if(status==='blank')blankCount++;
+    if(status==='multiple')multipleCount++;
+    answers.push(answer);
+    scores.push({status,uncertain:needsReview,blank:status==='blank',multiple:status==='multiple',
+      confidence:top?top[1]/readings.length:0,votes:top?top[1]:0,values:measurements.at(-1)||[]});
   }
-  return {answers,scores,uncertain,confirmed,conflicts,marked:answers.filter(a=>a!==null).length,
-    frames:readings.length};
+  return {answers,scores,uncertain,confirmed,conflicts,blankCount,multipleCount,
+    marked:answers.filter(a=>a!==null).length,frames:readings.length};
 }
