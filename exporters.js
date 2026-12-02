@@ -60,7 +60,7 @@ function answerSection(c,project,version,qr){
   c.fillStyle='#ffffff';c.strokeStyle='#b6c9d3';c.lineWidth=2;
   roundRect(c,R.x,R.y,R.w,R.h,18);c.fill();c.stroke();
   c.fillStyle=COLORS.teal;c.fillRect(R.x+1,R.y+1,8,115);
-  c.drawImage(qr,R.x+28,R.y+27,132,132);
+  c.drawImage(qr,R.x+25,R.y+23,144,144);
   c.fillStyle=COLORS.ink;c.font='bold 31px Arial';c.fillText('QUADRO DE RESPOSTAS',R.x+186,R.y+56);
   c.font='bold 24px Arial';c.fillText(`MODELO ${version.id}  |  ${project.qCount} questões`,R.x+186,R.y+96);
   c.fillStyle=COLORS.muted;c.font='20px Arial';c.fillText('Pinte completamente apenas uma bolinha por questão.',R.x+186,R.y+132);
@@ -94,7 +94,7 @@ export async function composeExam(project,version){
     header(c,project,version,i+1);
     let position=startY;
     for(const item of group)position=questionBlock(c,item,position);
-    if(isLast){blackMarkers(c);answerSection(c,project,version,qr);}
+    if(isLast){answerSection(c,project,version,qr);}
     footer(c,i+1,groups.length,version);
     return page;
   });

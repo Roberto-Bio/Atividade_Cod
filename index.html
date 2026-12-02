@@ -5,19 +5,19 @@
  <title>ProvaQR — Avaliações e correção pelo celular</title>
  <meta name="theme-color" content="#0f172a"/>
  <link rel="manifest" href="manifest.webmanifest"/>
- <link rel="stylesheet" href="styles.css"/>
+ <link rel="stylesheet" href="styles.css?v=3"/>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" onerror="var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';document.head.appendChild(f)"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
- <script type="module" src="app.js"></script>
+ <script type="module" src="app.js?v=3"></script>
 </head>
 <body>
-<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 2 · Layout compacto</span><span>PC + Android</span></div></div></header>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 3 · QR direto</span><span>PC + Android</span></div></div></header>
 <main class="container">
- <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. Depois, fotografe a última página no Android.</p></div></div>
+ <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, leia apenas o QR Code para identificar o modelo e marque as respostas em uma grade rápida.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
  <section id="criar" class="panel active">
   <div class="layout-main">
@@ -29,7 +29,7 @@
      <label>Alternativas por questão<select id="aCount"><option value="2">A–B</option><option value="3">A–C</option><option value="4" selected>A–D</option><option value="5">A–E</option><option value="6">A–F</option><option value="7">A–G</option><option value="8">A–H</option></select></label>
      <label>Quantidade de versões<input id="vCount" type="number" min="1" max="100" value="4"/></label>
      <label>Distribuição<select id="distribution"><option value="number">Número determinado de modelos</option><option value="individual">Uma versão por aluno</option></select></label>
-    </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica a versão, mas não guarda as respostas certas. A chave de correção fica no arquivo privado do professor.</p></div>
+    </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code impresso identifica a versão. As alternativas assinaladas a caneta não ficam gravadas nesse QR. A chave de correção fica no arquivo privado do professor.</p></div>
     <div class="card"><div class="section-header"><h2>Banco de questões</h2><span class="count" id="questionCount">0 questões</span></div>
      <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label></div>
      <details class="import-text"><summary>Ou cole uma atividade formatada aqui</summary><textarea id="pasteQuestions" rows="5" placeholder="1. Qual é ...?\nA) ...\nB) ...\nC) ...\nD) ..."></textarea><button class="btn secondary" id="parseText">Interpretar questões</button></details>
@@ -37,12 +37,59 @@
     </div>
     <button id="generate" class="btn primary wide">Gerar as versões da atividade</button>
    </div>
-   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os arquivos PDF ou Word e imprima a atividade completa.</li><li>O aluno assinala as bolinhas nos <b>40% inferiores da última página da própria prova</b>.</li><li>Envie o pacote privado do professor ao Android, abra este site e fotografe a página de marcações.</li></ol><div class="note"><b>Sem folha avulsa.</b><p>O quadro de respostas ocupa 40% da última página; fotografe a página inteira, incluindo os quatro quadrados de referência: o QR Code sozinho não identifica quais bolinhas foram preenchidas.</p></div></aside>
+   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os arquivos PDF ou Word e imprima a atividade completa.</li><li>O aluno assinala as bolinhas nos <b>40% inferiores da última página da própria prova</b>.</li><li>Envie o arquivo privado do professor ao Android, leia o QR Code e digite as alternativas no painel rápido.</li></ol><div class="note"><b>Sem folha avulsa.</b><p>O quadro de respostas ocupa exatamente 40% da última página A4. O aplicativo lê só o QR Code, sem exigir fotografia da folha inteira. As alternativas precisam ser inseridas manualmente para a nota ser calculada.</p></div></aside>
   </div>
  </section>
  <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada versão recebe um QR Code e um quadro de respostas nos 40% inferiores da última página (sem folha extra).</p></div><span class="pill" id="versionsCount">0 versões</span></div>
  <div class="tools"><button class="btn secondary" id="saveProject">Baixar projeto privado (.json)</button><label class="btn secondary file-btn">Abrir projeto<input type="file" id="importProject" accept=".json" hidden/></label><button class="btn secondary" id="allPdf">PDFs em lote (.zip)</button><button class="btn secondary" id="allDocx">DOCX em lote (.zip)</button></div><div class="note small"><b>Privacidade:</b> o arquivo de projeto contém o gabarito; guarde-o somente com você. Não publique esse JSON no GitHub.</div><div id="versionList" class="version-list empty">Gere uma avaliação para visualizar suas versões.</div></div></section>
- <section id="corrigir" class="panel"><div class="layout-main"><div class="card"><h2>Leitura da página de respostas</h2><p class="sub">No celular, abra este site e selecione a fotografia da <b>última página da prova</b>. O QR identifica a versão, e o aplicativo interpreta as bolinhas.</p><div class="tools"><label class="btn primary file-btn">Fotografar ou selecionar página<input id="scanFile" type="file" accept="image/*" capture="environment" hidden/></label><label class="btn secondary file-btn">Importar projeto do PC (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label></div><div id="scanMessage" class="notice">O protótipo lê a foto e sinaliza respostas incertas para conferência. Antes de aplicar com 90 alunos, teste com folhas preenchidas.</div><div class="scan-wrap"><canvas id="scanPreview"></canvas></div><p class="help" id="scanHelp"></p><div class="scan-controls"><label>Nome do estudante<input id="studentName" placeholder="Digite o nome do aluno"/></label><label>Versão identificada<select id="scanVersion"></select></label><button id="manualAlign" class="btn secondary">Ajustar quatro cantos manualmente</button></div><div id="scanReview"></div><button id="saveGrade" class="btn primary wide" disabled>Salvar resultado conferido</button></div><aside class="card instructions"><h3>Para fotografar corretamente</h3><ol><li>Deixe a folha plana e bem iluminada.</li><li>Inclua os quatro quadrados pretos dos cantos na foto.</li><li>Não use flash que cause reflexos.</li><li>Confirme o QR Code e a versão da prova.</li><li>Confira as respostas sinalizadas como dúvida.</li></ol><div class="note"><b>Se a identificação dos cantos falhar:</b><p>Toque em “Ajustar quatro cantos” e marque na imagem o centro dos quadrados na ordem: superior esquerdo, superior direito, inferior direito, inferior esquerdo.</p></div></aside></div></section>
+ <section id="corrigir" class="panel">
+   <div class="layout-main">
+     <div>
+       <div class="card qr-scan-card">
+         <div class="section-header"><h2>Corrigir pelo QR Code</h2><span class="count">Modo rápido</span></div>
+         <p class="sub">Aponte a câmera somente para o <b>QR Code da prova</b>. O modelo será identificado automaticamente, sem foto da página inteira.</p>
+         <button id="startQrCamera" class="btn primary wide" type="button">📷 Abrir câmera e ler QR Code</button>
+         <div id="qrCameraBox" class="qr-camera" hidden>
+            <video id="qrVideo" autoplay playsinline muted></video><div class="qr-target" aria-hidden="true"></div>
+            <div class="qr-camera-caption">Aproxime o QR Code do centro do visor.</div>
+            <button id="stopQrCamera" class="btn secondary" type="button">Fechar câmera</button>
+         </div>
+         <div class="tools qr-tools">
+            <label class="btn secondary file-btn">Selecionar foto do QR<input id="scanQrImage" type="file" accept="image/*" capture="environment" hidden/></label>
+            <label class="btn secondary file-btn">Importar gabaritos (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
+         </div>
+         <div id="qrStatus" class="notice" role="status">Comece abrindo a câmera. Se preferir, selecione uma foto aproximada do QR Code.</div>
+         <details class="qr-manual">
+           <summary>Não conseguiu ler o QR? Escolha o modelo manualmente</summary>
+           <div class="qr-manual-fields">
+             <label>Modelo da prova<select id="scanVersion"></select></label>
+             <button id="selectVersionManual" class="btn secondary" type="button">Usar este modelo</button>
+           </div>
+         </details>
+       </div>
+       <div id="entryCard" class="card answers-card" hidden>
+         <div class="entry-identification">
+           <div><span class="mini-kicker">MODELO IDENTIFICADO</span><h2 id="entryModelTitle">Modelo A</h2><p id="entryExamTitle" class="sub"></p></div>
+           <button type="button" id="newQr" class="btn secondary">Outro QR</button>
+         </div>
+         <label class="student-field">Nome do estudante<input id="studentName" placeholder="Nome do aluno" autocomplete="off"/></label>
+         <div class="entry-grid-header"><h3>Marque as respostas</h3><span id="entryCount" class="count">0 / 20 marcadas</span></div>
+         <div id="entryGrid" class="quick-answers" aria-label="Marcação das respostas do aluno"></div>
+         <div id="liveResult" class="review-summary" aria-live="polite"></div>
+         <p class="help">As bolinhas marcadas no papel não são transmitidas pelo QR. Selecione aqui as alternativas observadas na prova. Questões sem marcação contam como erradas.</p>
+         <div class="answer-actions">
+           <button id="clearAnswers" type="button" class="btn secondary">Limpar respostas</button>
+           <button id="saveGrade" type="button" class="btn primary">Salvar nota e ler próximo QR</button>
+         </div>
+       </div>
+     </div>
+     <aside class="card instructions">
+       <h3>Fluxo simplificado</h3>
+       <ol><li>Abra a câmera e aproxime <b>só o QR Code</b>.</li><li>O aplicativo identifica o modelo e carrega o gabarito privado.</li><li>Toque nas letras A, B, C ou D conforme a prova preenchida.</li><li>Confira a nota calculada e salve.</li><li>O leitor poderá abrir novamente para a próxima prova.</li></ol>
+       <div class="note"><b>Por que não basta só o QR?</b><p>O QR impresso foi gerado antes do aluno responder; ele não sabe quais bolinhas foram pintadas depois. Para leitura automática das respostas no papel, seria necessário fotografar o quadro de 40%. Nesta versão, removemos essa etapa e priorizamos a identificação pelo QR.</p></div>
+     </aside>
+   </div>
+ </section>
  <section id="resultados" class="panel"><div class="card"><div class="section-header"><h2>Notas registradas neste aparelho</h2><div class="tools"><button id="exportCSV" class="btn secondary">Exportar CSV</button><button id="clearGrades" class="btn warning">Limpar notas</button></div></div><p class="sub">Dados salvos somente neste navegador. Exporte periodicamente para evitar perda de registros.</p><div class="table-scroll"><table><thead><tr><th>Estudante</th><th>Modelo</th><th>Acertos</th><th>Nota (0–10)</th><th>Registrado em</th></tr></thead><tbody id="gradesTable"><tr><td colspan="5">Sem correções registradas.</td></tr></tbody></table></div></div></section>
  <footer><p>ProvaQR · Projeto independente para uso pedagógico · Dados armazenados localmente · <strong>Teste a leitura antes de usar as notas oficialmente.</strong></p></footer>
 </main>

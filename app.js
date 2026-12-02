@@ -1,16 +1,16 @@
 import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape}from './core.js';
-import{detectMarkers,evaluateBubbles}from './scanner.js';
-import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js';
+import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=3';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,shuffleChoices:false,questions:[],versions:[]};
 let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
-let scan={image:null,context:null,rawData:null,qr:null,corners:null,manual:[],answers:[],scores:[]};
+let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false};
+let entry={version:null,answers:[]};
 function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
 function escapeHTML(s){return String(s||'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))}
 function notify(msg){const toast=$('toast');toast.textContent=msg;toast.style.display='block';clearTimeout(notify.timer);notify.timer=setTimeout(()=>toast.style.display='none',5400)}
 function handle(fn){return async e=>{try{await fn(e)}catch(err){console.error(err);notify('Erro: '+err.message)}}}
-function setTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===t));}
+function setTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===t));document.body.classList.toggle('correction-mode',t==='corrigir');if(t!=='corrigir'&&qrCamera.active)stopQrCamera();if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
 function syncSettings(){project.title=$('examTitle').value.trim()||'Avaliação sem título';project.teacher=$('teacher').value.trim();project.qCount=Number($('qCount').value);project.aCount=Number($('aCount').value);project.vCount=Number($('vCount').value);project.shuffleChoices=$('shuffleChoices').checked;}
 function reflect(){ $('examTitle').value=project.title||'';$('teacher').value=project.teacher||'';$('qCount').value=project.qCount||20;$('aCount').value=project.aCount||4;$('vCount').value=project.vCount||4;$('shuffleChoices').checked=Boolean(project.shuffleChoices);renderQuestions();renderVersions();renderGrades()}
@@ -29,19 +29,175 @@ $('versionList').addEventListener('click',handle(async e=>{const id=e.target.dat
 $('allPdf').addEventListener('click',handle(async()=>{if(!project.versions?.length)throw Error('Gere as versões antes');notify('Criando PDFs em lote; não feche a página.');const zip=await makeBatch(project,'pdf',(n,total)=>{if(n%5===0||n===total)notify(`PDFs gerados: ${n}/${total}`)});downloadBlob(zip,'ProvaQR_PDFs.zip')}));
 $('allDocx').addEventListener('click',handle(async()=>{if(!project.versions?.length)throw Error('Gere as versões antes');notify('Criando documentos Word em lote...');const zip=await makeBatch(project,'docx',(n,total)=>{if(n%5===0||n===total)notify(`DOCX gerados: ${n}/${total}`)});downloadBlob(zip,'ProvaQR_Word.zip')}));
 $('saveProject').addEventListener('click',()=>downloadBlob(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'Projeto_Privado_ProvaQR.json'));
-async function importProject(file){const raw=JSON.parse(await file.text());if(!raw?.id||!Array.isArray(raw.questions)||!Array.isArray(raw.versions))throw Error('Arquivo de projeto inválido');project=raw;persist();reflect();notify(`Projeto ${project.title} carregado. ${project.versions.length} modelos disponíveis.`)}
+async function importProject(file){const raw=JSON.parse(await file.text());if(!raw?.id||!Array.isArray(raw.questions)||!Array.isArray(raw.versions))throw Error('Arquivo de projeto inválido');project=raw;persist();reflect();resetQrEntry();notify(`Projeto ${project.title} carregado. ${project.versions.length} modelos disponíveis.`)}
 for(const id of ['importProject','importPhoneProject'])$(id).addEventListener('change',handle(async e=>{const file=e.target.files[0];if(file)await importProject(file);e.target.value=''}));
-async function imageToData(file){const src=URL.createObjectURL(file);try{const im=new Image();await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=reject;im.src=src});const canvas=$('scanPreview');const scl=Math.min(1,1600/Math.max(im.width,im.height));canvas.width=Math.round(im.width*scl);canvas.height=Math.round(im.height*scl);const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0,canvas.width,canvas.height);scan.rawData=ctx.getImageData(0,0,canvas.width,canvas.height);scan.image=im;return scan.rawData;}finally{URL.revokeObjectURL(src)}}
-function showScanMessage(t){$('scanMessage').textContent=t}
-function gradeReview(){const v=project.versions.find(x=>x.id===$('scanVersion').value);if(!v)return;const answers=scan.answers||[],scores=scan.scores||[],target=$('scanReview');target.innerHTML='';for(let i=0;i<v.questions.length;i++){const opts=[`<option value="">Sem resposta / revisar</option>`,...Array.from({length:project.aCount},(_,j)=>`<option value="${j}" ${answers[i]===j?'selected':''}>${ALPHABET[j]}</option>`)].join('');const row=document.createElement('div');row.className='review-row';row.innerHTML=`<span><b>${String(i+1).padStart(2,'0')}.</b> ${scores[i]?.uncertain?'<span class="flag">Conferir leitura</span>':''}</span><select aria-label="Resposta da questão ${i+1}" data-review="${i}">${opts}</select>`;target.append(row);}target.insertAdjacentHTML('beforeend','<div id="liveResult" class="review-summary"></div>');updateLive();$('saveGrade').disabled=false;}
-function updateLive(){const v=project.versions.find(x=>x.id===$('scanVersion').value);if(!v||!$('liveResult'))return;const responses=Array.from(document.querySelectorAll('[data-review]')).map(x=>x.value===''?null:Number(x.value));const correct=responses.filter((a,i)=>a!==null&&a===v.questions[i].answer).length,unanswered=responses.filter(x=>x===null).length;$('liveResult').textContent=`Prévia: ${correct}/${v.questions.length} acertos · Nota ${(correct/v.questions.length*10).toFixed(1).replace('.',',')} · ${unanswered} sem resposta.`}
-$('scanReview').addEventListener('change',updateLive);$('scanVersion').addEventListener('change',()=>{if(scan.rawData&&scan.corners)processScan();else if(scan.answers.length)gradeReview()});
-function processScan(){if(!scan.corners)throw Error('Marcadores ausentes');const v=project.versions.find(x=>x.id===$('scanVersion').value);if(!v)throw Error('Modelo não cadastrado no projeto');const result=evaluateBubbles(scan.rawData,scan.corners,v.questions.length,project.aCount);scan.answers=result.answers;scan.scores=result.scores;gradeReview();const unsure=result.scores.filter(x=>x.uncertain).length;showScanMessage(`Modelo ${v.id}: ${v.questions.length} bolinhas analisadas. ${unsure} marcações exigem conferência. Revise antes de salvar.`);}
-$('scanFile').addEventListener('change',handle(async e=>{const file=e.target.files[0];if(!file)return;const data=await imageToData(file);const decoded=window.jsQR?window.jsQR(data.data,data.width,data.height,{inversionAttempts:'attemptBoth'}):null;scan.qr=parsePayload(decoded?.data);if(scan.qr){if(scan.qr.examId!==project.id)throw Error('O QR Code é de outra avaliação. Importe o projeto privado correspondente no celular.');$('scanVersion').value=scan.qr.version;showScanMessage(`QR identificado: avaliação ${project.title}, Modelo ${scan.qr.version}.`);}else showScanMessage('QR não identificado: selecione o modelo manualmente e confira os dados.');scan.corners=detectMarkers(data);scan.manual=[];if(scan.corners)processScan();else{$('scanHelp').textContent='Não identifiquei os quatro quadrados. Toque em “Ajustar quatro cantos manualmente”.';notify('Marcadores não reconhecidos. Use o alinhamento manual.');}e.target.value=''}));
-$('manualAlign').addEventListener('click',()=>{if(!scan.rawData){notify('Fotografe uma folha primeiro.');return;}scan.manual=[];scan.corners=null;$('scanHelp').textContent='Toque no centro do quadrado PRETO SUPERIOR ESQUERDO (1 de 4).';$('scanPreview').style.cursor='crosshair'});
-$('scanPreview').addEventListener('click',handle(async e=>{if(!scan.rawData||scan.corners)return;const canvas=$('scanPreview'),r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*canvas.width,y=(e.clientY-r.top)/r.height*canvas.height;scan.manual.push({x,y});const hints=['superior DIREITO','inferior DIREITO','inferior ESQUERDO'];if(scan.manual.length<4)$('scanHelp').textContent=`Agora toque no quadrado ${hints[scan.manual.length-1]} (${scan.manual.length+1} de 4).`;else{scan.corners=scan.manual.slice();scan.manual=[];$('scanHelp').textContent='Quatro marcadores definidos manualmente. Confira as respostas abaixo.';processScan();}}));
-$('saveGrade').addEventListener('click',()=>{const name=$('studentName').value.trim();if(!name){notify('Digite o nome do estudante.');return;}const v=project.versions.find(x=>x.id===$('scanVersion').value);if(!v)return;const responses=Array.from(document.querySelectorAll('[data-review]')).map(x=>x.value===''?null:Number(x.value));const count=responses.filter((a,i)=>a!==null&&a===v.questions[i].answer).length;const obj={examId:project.id,title:project.title,student:name,version:v.id,correct:count,total:v.questions.length,score:Math.round((count/v.questions.length)*100)/10,responses,date:new Date().toISOString()};grades.push(obj);persistGrades();renderGrades();$('studentName').value='';notify(`Resultado de ${name} salvo: ${obj.score.toFixed(1)} pontos.`);setTab('resultados')});
+// V3: a leitura se concentra EXCLUSIVAMENTE no QR Code impresso.
+function qrMessage(text){$('qrStatus').textContent=text;}
+function resetQrEntry(){
+  entry={version:null,answers:[]};
+  $('entryCard').hidden=true;
+  $('studentName').value='';
+  qrMessage('Aproxime somente o QR Code da câmera. O modelo será identificado automaticamente.');
+}
+function stopQrCamera(){
+  qrCamera.active=false;
+  if(qrCamera.frame!==null){cancelAnimationFrame(qrCamera.frame);qrCamera.frame=null;}
+  if(qrCamera.stream){for(const track of qrCamera.stream.getTracks())track.stop();qrCamera.stream=null;}
+  $('qrVideo').pause();$('qrVideo').srcObject=null;
+  $('qrCameraBox').hidden=true;
+  $('startQrCamera').hidden=false;
+  qrCamera.busy=false;
+}
+function makeDetector(){
+  if(!('BarcodeDetector' in window))return null;
+  try{return new window.BarcodeDetector({formats:['qr_code']});}catch{return null;}
+}
+async function decodeQrCanvas(canvas,detector){
+  if(detector){
+    try{const result=await detector.detect(canvas);const found=result.find(x=>x.rawValue);if(found)return found.rawValue;}
+    catch(err){console.warn('Leitura nativa indisponível:',err);}
+  }
+  if(!window.jsQR)return null;
+  const c=canvas.getContext('2d',{willReadFrequently:true});
+  const pixels=c.getImageData(0,0,canvas.width,canvas.height);
+  return window.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'attemptBoth'})?.data||null;
+}
+function validateQr(text){
+  const obj=parsePayload(text);
+  if(!obj)throw Error('Este QR Code não pertence ao ProvaQR. Aproxime a câmera do código impresso na prova.');
+  if(!project.versions?.length)throw Error('Importe primeiro o arquivo privado do projeto (.json) neste celular.');
+  if(obj.examId!==project.id)throw Error('QR Code de outra avaliação. Importe o projeto privado usado para imprimir esta prova.');
+  if(obj.qCount!==project.qCount||obj.aCount!==project.aCount)throw Error('Dados do QR Code não coincidem com o projeto. Verifique se está usando o mesmo arquivo privado.');
+  const version=project.versions.find(x=>x.id===obj.version);
+  if(!version)throw Error(`Modelo ${obj.version} não encontrado no projeto privado.`);
+  return version;
+}
+function selectVersion(version,fromQr){
+  stopQrCamera();
+  entry.version=version;
+  entry.answers=Array(version.questions.length).fill(null);
+  $('scanVersion').value=version.id;
+  $('entryModelTitle').textContent=`Modelo ${version.id}`;
+  $('entryExamTitle').textContent=project.title;
+  $('entryCard').hidden=false;
+  $('studentName').value='';
+  renderEntryGrid();
+  qrMessage(fromQr?`✓ QR Code reconhecido — Modelo ${version.id}. Registre as respostas para calcular a nota.`:`Modelo ${version.id} selecionado manualmente. Registre as respostas para calcular a nota.`);
+  $('entryCard').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function acceptQr(text){
+  try{const version=validateQr(text);selectVersion(version,true);return true;}
+  catch(err){qrMessage('QR detectado, mas não foi possível continuar: '+err.message);return false;}
+}
+async function startQrCamera(){
+  if(qrCamera.active)return;
+  if(!navigator.mediaDevices?.getUserMedia){qrMessage('A câmera ao vivo não está disponível neste navegador. Use “Selecionar foto do QR”.');return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+    qrCamera.stream=stream;
+    const video=$('qrVideo');video.srcObject=stream;
+    await video.play();
+    qrCamera.active=true;qrCamera.busy=false;qrCamera.lastAttempt=0;
+    qrCamera.detector=makeDetector();
+    $('qrCameraBox').hidden=false;
+    $('startQrCamera').hidden=true;
+    qrMessage('Câmera aberta. Aponte somente para o QR Code, deixando-o grande e nítido no centro.');
+    qrCamera.frame=requestAnimationFrame(scanCameraFrame);
+  }catch(err){stopQrCamera();qrMessage('Não foi possível abrir a câmera. Autorize o acesso no Chrome ou use “Selecionar foto do QR”.');}
+}
+async function scanCameraFrame(now){
+  if(!qrCamera.active)return;
+  if(qrCamera.busy||now-qrCamera.lastAttempt<240){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
+  const video=$('qrVideo');
+  if(video.readyState<2||video.videoWidth===0){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
+  qrCamera.busy=true;qrCamera.lastAttempt=now;
+  const canvas=document.createElement('canvas');
+  const width=Math.min(850,video.videoWidth),scale=width/video.videoWidth;
+  canvas.width=width;canvas.height=Math.round(video.videoHeight*scale);
+  canvas.getContext('2d',{willReadFrequently:true}).drawImage(video,0,0,canvas.width,canvas.height);
+  try{
+    const text=await decodeQrCanvas(canvas,qrCamera.detector);
+    if(!qrCamera.active)return;
+    if(text){if(acceptQr(text))return;qrCamera.lastAttempt+=300;}
+  }catch(err){console.warn('Erro transitório na leitura QR',err);}
+  finally{qrCamera.busy=false;}
+  if(qrCamera.active)qrCamera.frame=requestAnimationFrame(scanCameraFrame);
+}
+$('startQrCamera').addEventListener('click',handle(startQrCamera));
+$('stopQrCamera').addEventListener('click',stopQrCamera);
+$('newQr').addEventListener('click',handle(async()=>{resetQrEntry();await startQrCamera();}));
+$('scanQrImage').addEventListener('change',handle(async e=>{
+  const file=e.target.files?.[0];if(!file)return;
+  try{
+    const src=URL.createObjectURL(file);
+    const img=new Image();
+    try{await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=src;});}
+    finally{URL.revokeObjectURL(src);}
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,1800/Math.max(img.width,img.height));
+    canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+    canvas.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0,canvas.width,canvas.height);
+    const text=await decodeQrCanvas(canvas,makeDetector());
+    if(!text)qrMessage('O QR não ficou legível nesta foto. Fotografe de perto apenas o código, com boa luz, sem a página inteira.');
+    else acceptQr(text);
+  }finally{e.target.value='';}
+}));
+$('selectVersionManual').addEventListener('click',()=>{
+  const version=project.versions?.find(x=>x.id===$('scanVersion').value);
+  if(!version){notify('Importe o projeto privado antes de selecionar um modelo.');return;}
+  selectVersion(version,false);
+});
+function renderEntryGrid(){
+  const version=entry.version;if(!version)return;
+  const grid=$('entryGrid');grid.innerHTML='';
+  for(let i=0;i<version.questions.length;i++){
+    const row=document.createElement('div');row.className='quick-row';
+    const number=document.createElement('span');number.className='quick-row-number';number.textContent=`Questão ${String(i+1).padStart(2,'0')}`;
+    const letters=document.createElement('div');letters.className='quick-letters';letters.style.setProperty('--choices',String(project.aCount));
+    for(let j=0;j<project.aCount;j++){
+      const b=document.createElement('button');b.type='button';b.className='quick-letter';b.dataset.q=String(i);b.dataset.a=String(j);b.textContent=ALPHABET[j];b.setAttribute('aria-label',`Questão ${i+1}: alternativa ${ALPHABET[j]}`);b.setAttribute('aria-pressed','false');letters.append(b);
+    }
+    row.append(number,letters);grid.append(row);
+  }
+  updateGradePreview();
+}
+function updateGradePreview(){
+  const version=entry.version;if(!version)return;
+  for(const b of $('entryGrid').querySelectorAll('[data-q][data-a]')){
+    b.setAttribute('aria-pressed',String(entry.answers[Number(b.dataset.q)]===Number(b.dataset.a)));
+  }
+  const marked=entry.answers.filter(a=>a!==null).length;
+  const correct=entry.answers.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
+  const note=(correct/version.questions.length*10).toFixed(1).replace('.',',');
+  $('entryCount').textContent=`${marked} / ${version.questions.length} marcadas`;
+  $('liveResult').textContent=`${correct} acertos · Nota ${note} / 10 · ${version.questions.length-marked} em branco`;
+  $('saveGrade').disabled=marked===0;
+}
+$('entryGrid').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-q][data-a]');if(!b||!entry.version)return;
+  const question=Number(b.dataset.q),alternative=Number(b.dataset.a);
+  // Clicar na alternativa marcada novamente deixa a questão sem resposta.
+  entry.answers[question]=entry.answers[question]===alternative?null:alternative;
+  updateGradePreview();
+});
+$('clearAnswers').addEventListener('click',()=>{if(!entry.version)return;entry.answers.fill(null);updateGradePreview();});
+$('saveGrade').addEventListener('click',handle(async()=>{
+  const version=entry.version;if(!version){notify('Primeiro leia o QR Code ou selecione um modelo.');return;}
+  const name=$('studentName').value.trim();if(!name){notify('Digite o nome do estudante.');$('studentName').focus();return;}
+  const responses=entry.answers.slice();
+  const marked=responses.filter(x=>x!==null).length;
+  if(!marked){notify('Marque ao menos uma resposta.');return;}
+  if(marked<version.questions.length&&!confirm(`${version.questions.length-marked} questão(ões) estão sem resposta. Salvar mesmo assim?`))return;
+  const correct=responses.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
+  const obj={examId:project.id,title:project.title,student:name,version:version.id,correct,total:version.questions.length,score:Math.round(correct/version.questions.length*100)/10,responses,date:new Date().toISOString()};
+  grades.push(obj);persistGrades();renderGrades();
+  resetQrEntry();
+  notify(`${name}: ${correct}/${version.questions.length} acertos, nota ${obj.score.toFixed(1)}. Registro salvo.`);
+  qrMessage(`✓ Nota salva para ${name}: ${obj.score.toFixed(1)}. Aponte a câmera para o próximo QR Code.`);
+  await startQrCamera();
+}));
+window.addEventListener('pagehide',stopQrCamera);
 function renderGrades(){const tr=$('gradesTable');if(!grades.length){tr.innerHTML='<tr><td colspan="5">Sem correções registradas.</td></tr>';return;}tr.innerHTML=grades.map(g=>`<tr><td>${escapeHTML(g.student)}</td><td>${escapeHTML(g.version)}</td><td>${g.correct}/${g.total}</td><td>${g.score.toFixed(1)}</td><td>${new Date(g.date).toLocaleString('pt-BR')}</td></tr>`).join('')}
 $('exportCSV').addEventListener('click',()=>{const hdr=['Avaliação','Aluno','Versão','Acertos','Total','Nota','Data'],rows=grades.map(g=>[g.title,g.student,g.version,g.correct,g.total,g.score.toFixed(1),g.date]);const csv='\ufeff'+[hdr,...rows].map(r=>r.map(csvEscape).join(';')).join('\r\n');downloadBlob(new Blob([csv],{type:'text/csv;charset=utf-8'}),'Resultados_ProvaQR.csv')});
 $('clearGrades').addEventListener('click',()=>{if(!confirm(`Excluir as ${grades.length} correções deste aparelho? Exporte antes se necessário.`))return;grades=[];persistGrades();renderGrades()});
-reflect();if(!project.questions.length)notify('Para começar, clique em “Carregar demonstração (6 questões)” ou importe sua atividade.');
+reflect();const desiredTab=location.hash.slice(1);if(['criar','versoes','corrigir','resultados'].includes(desiredTab))setTab(desiredTab);else if(matchMedia('(max-width:600px)').matches&&project.versions?.length)setTab('corrigir');if(!project.questions.length)notify('Para começar, clique em “Carregar demonstração (6 questões)” ou importe sua atividade.');
