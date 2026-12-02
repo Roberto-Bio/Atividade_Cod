@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+ <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+ <title>ProvaQR — Avaliações e correção pelo celular</title>
+ <meta name="theme-color" content="#0f172a"/>
+ <link rel="manifest" href="manifest.webmanifest"/>
+ <link rel="stylesheet" href="styles.css?v=5.0"/>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" onerror="var f=document.createElement('script');f.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js';document.head.appendChild(f)"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s)"></script>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+ <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+ <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+ <script type="module" src="app.js?v=5.2"></script>
+</head>
+<body>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.2 · nuvem e conta</span><span>PC + Android</span></div></div></header>
+<main class="container">
+ <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, a câmera lê o QR Code e reconhece as bolinhas ao vivo, sem fotografar nem digitar as alternativas.</p></div></div>
+ <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
+ <section id="criar" class="panel active">
+  <div class="layout-main">
+   <div>
+    <div class="card"><h2>Dados da avaliação</h2><div class="form-grid">
+     <label>Nome da atividade<input id="examTitle" placeholder="Avaliação de Ciências — 9º Ano"/></label>
+     <label>Professor(a)<input id="teacher" placeholder="Professor José Roberto Amorim"/></label>
+     <label>Questões por prova<input id="qCount" type="number" min="1" max="40" value="20"/></label>
+     <label>Alternativas por questão<select id="aCount"><option value="2">A–B</option><option value="3">A–C</option><option value="4" selected>A–D</option><option value="5">A–E</option><option value="6">A–F</option><option value="7">A–G</option><option value="8">A–H</option></select></label>
+     <label>Quantidade de versões<input id="vCount" type="number" min="1" max="100" value="4"/></label>
+     <label>Valor da prova (pontos)<input id="examValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal"/></label>
+     <label>Distribuição<select id="distribution"><option value="number">Número determinado de modelos</option><option value="individual">Uma versão por aluno</option></select></label>
+    </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica a prova. O aplicativo também lê visualmente as bolinhas marcadas no cartão de 40%, usando a câmera aberta e sem salvar fotografia.</p></div>
+    <div class="card"><div class="section-header"><h2>Banco de questões</h2><span class="count" id="questionCount">0 questões</span></div>
+     <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label></div>
+     <details class="import-text"><summary>Ou cole uma atividade formatada aqui</summary><textarea id="pasteQuestions" rows="5" placeholder="1. Qual é ...?\nA) ...\nB) ...\nC) ...\nD) ..."></textarea><button class="btn secondary" id="parseText">Interpretar questões</button></details>
+     <div id="questionList" class="question-list"></div>
+    </div>
+    <button id="generate" class="btn primary wide">Gerar as versões da atividade</button>
+   </div>
+   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os arquivos PDF ou Word e imprima a atividade completa.</li><li>O aluno assinala as bolinhas nos <b>40% inferiores da última página da própria prova</b>.</li><li>Importe o projeto privado no Android e enquadre somente o cartão inferior: QR Code e bolinhas serão lidos juntos.</li></ol><div class="note"><b>Sem folha avulsa.</b><p>O cartão ocupa 40% da última folha A4. O sistema lê o visor da câmera, sem fotografar nem gravar; as bolinhas são identificadas automaticamente e as dúvidas podem ser conferidas.</p></div></aside>
+  </div>
+ </section>
+ <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada modelo tem QR Code e quatro marcadores de alinhamento dentro do cartão de respostas (40% inferiores da última página). Reimprima os modelos nesta versão.</p></div><span class="pill" id="versionsCount">0 versões</span></div>
+ <div class="tools"><button class="btn secondary" id="saveProject">Baixar projeto privado (.json)</button><label class="btn secondary file-btn">Abrir projeto<input type="file" id="importProject" accept=".json" hidden/></label><button class="btn secondary" id="allPdf">PDFs em lote (.zip)</button><button class="btn secondary" id="allDocx">DOCX em lote (.zip)</button></div><div class="note small"><b>Privacidade:</b> o arquivo de projeto contém o gabarito; guarde-o somente com você. Não publique esse JSON no GitHub.</div><div id="versionList" class="version-list empty">Gere uma avaliação para visualizar suas versões.</div></div></section>
+ <section id="corrigir" class="panel">
+   <div class="layout-main">
+     <div>
+       <div class="card qr-scan-card">
+         <label class="grade-value-field">Valor da prova (pontos)<input id="scanExamValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal" aria-label="Valor máximo da avaliação"/><span class="help">Ex.: 5, 8, 10 ou 20 pontos. Pode alterar sem reimprimir as provas.</span></label>
+         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v5.0</small></h2><span class="count">QR + bolinhas</span></div>
+         <p class="sub">Enquadre <b>o quadro de respostas inteiro (40% da A4)</b>, incluindo o QR e os quatro quadradinhos pretos. A câmera identifica o modelo e lê todas as alternativas pelo visor da câmera — <b>sem fotografar nem gravar</b>.</p>
+         <button id="startQrCamera" class="btn primary wide" type="button">📷 Iniciar correção automática</button>
+         <div id="qrCameraBox" class="qr-camera" hidden>
+            <video id="qrVideo" autoplay playsinline muted></video><div class="qr-target" aria-hidden="true"></div>
+            <div class="qr-camera-caption">Aponte primeiro para o QR; depois mostre os quatro quadrados pretos e as respostas.</div>
+            <button id="stopQrCamera" class="btn secondary" type="button">Fechar câmera</button>
+         </div>
+         <div class="tools qr-tools">
+            
+            <label class="btn secondary file-btn">Importar gabaritos (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
+         </div>
+         <div id="qrReaderInfo" class="help" aria-live="polite">Aguardando a câmera.</div><div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o cartão inferior inteiro; não precisa fotografar nem digitar as respostas.</div>
+         <details class="qr-manual"><summary>Diagnóstico do leitor QR (sem imprimir nem fotografar)</summary><p class="help">Testa se este celular consegue decodificar um QR gerado pelo próprio ProvaQR. Não altera avaliações.</p><button type="button" id="testQrEngine" class="btn secondary">Testar leitor QR do celular</button><div id="qrEngineResult" class="help" aria-live="polite"></div></details>
+         <details class="qr-manual">
+           <summary>Leitura automática indisponível? Correção manual de emergência</summary>
+           <div class="qr-manual-fields">
+             <label>Modelo da prova<select id="scanVersion"></select></label>
+             <button id="selectVersionManual" class="btn secondary" type="button">Usar este modelo</button>
+           </div>
+         </details>
+       </div>
+       <div id="entryCard" class="card answers-card" hidden>
+         <div class="entry-identification">
+           <div><span class="mini-kicker">MODELO IDENTIFICADO</span><h2 id="entryModelTitle">Modelo A</h2><p id="entryExamTitle" class="sub"></p></div>
+           <button type="button" id="newQr" class="btn secondary">Outro QR</button>
+         </div>
+         <label class="student-field">Nome do estudante (opcional; sem nome será Aluno 001, 002...)<input id="studentName" placeholder="Nome do aluno" autocomplete="off"/></label>
+         <div id="liveResult" class="review-summary" aria-live="polite"></div>
+         <div class="answer-actions">
+           <button id="saveGrade" type="button" class="btn primary">Salvar nota e ler próxima prova</button>
+         </div>
+         <details id="entryReview" class="entry-review">
+           <summary>Conferir alternativas reconhecidas <span id="entryCount" class="count">0 / 20 marcadas</span></summary>
+           <p class="help">As alternativas são preenchidas automaticamente pela câmera. Revise somente as linhas amarelas. Se a questão ficou vazia, use “Confirmar em branco”.</p>
+           <div id="entryGrid" class="quick-answers" aria-label="Respostas reconhecidas automaticamente"></div>
+           <div class="tools"><button id="clearAnswers" type="button" class="btn secondary">Limpar respostas</button></div>
+         </details>
+       </div>
+     </div>
+     <aside class="card instructions">
+       <h3>Fluxo simplificado</h3>
+       <ol><li>Enquadre somente o <b>cartão de respostas</b>, sem a folha inteira.</li><li>O QR identifica o modelo enquanto a câmera lê as bolinhas.</li><li>As respostas são preenchidas automaticamente, sem digitar.</li><li>Se alguma resposta ficar amarela, confira só aquela questão.</li><li>Toque em “Salvar nota” e a câmera abrirá para a próxima prova.</li></ol>
+       <div class="note"><b>Como funciona?</b><p>O QR identifica o modelo; a câmera analisa as marcações ao vivo no mesmo enquadramento, sem acionar o botão de fotografia. Use a prova impressa com quatro pequenos quadrados dentro do cartão de respostas. Se ela já tem esses marcadores, não é necessário reimprimir.</p></div>
+     </aside>
+   </div>
+ </section>
+ <section id="resultados" class="panel">
+  <div class="card cloud-panel">
+    <div class="section-header"><div><h2>Sincronização de resultados</h2><p class="sub">A mesma conta permite ver as notas no Android e no computador.</p></div><span id="cloudBadge" class="pill">Dados locais</span></div>
+    <p id="cloudStatus" role="status" aria-live="polite" class="notice">Verificando a nuvem...</p>
+    <div id="cloudSetupInfo" class="cloud-setup" hidden><p class="help">Para ativar a sincronização automática, configure o <b>Supabase</b> uma única vez. Siga o arquivo <code>GUIA_NUVEM.md</code> incluído no pacote v5. O GitHub Pages não é um banco de dados.</p></div>
+    <div id="cloudLoginForm" class="cloud-login" hidden>
+      <div class="cloud-login-fields"><label>E-mail do professor<input type="email" id="cloudEmail" autocomplete="username" placeholder="seu@email.com"/></label><label>Senha da nuvem<input type="password" id="cloudPassword" autocomplete="current-password" placeholder="Sua senha da nuvem"/></label></div>
+      <div class="tools"><button id="cloudLogin" class="btn primary" type="button">Entrar e sincronizar</button><button id="cloudSignup" class="btn secondary" type="button">Criar conta</button><button id="cloudForgotPassword" class="btn secondary" type="button">Esqueci minha senha</button></div>
+      <p class="help">Use o mesmo e-mail e a mesma senha nos dois aparelhos. Nunca coloque sua senha no GitHub.</p>
+    </div>
+    <div id="cloudRecoveryForm" class="cloud-login" hidden>
+      <h3>Definir nova senha</h3>
+      <p class="help">Você abriu um link de recuperação enviado para o e-mail do professor. Escolha uma senha com pelo menos 8 caracteres.</p>
+      <div class="cloud-login-fields"><label>Nova senha<input id="cloudNewPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres"/></label><label>Repita a nova senha<input id="cloudConfirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Confirme a nova senha"/></label></div>
+      <div class="tools"><button id="cloudSetPassword" class="btn primary" type="button">Salvar nova senha</button></div>
+      <p class="help">Depois de salvar, entre com a nova senha para sincronizar suas notas.</p>
+    </div>
+    <div id="cloudConnected" hidden>
+      <p class="help">Conta: <strong id="cloudUserEmail"></strong></p>
+      <div class="tools"><button id="cloudSyncNow" class="btn primary" type="button">Sincronizar agora</button><button id="cloudLogout" class="btn secondary" type="button">Sair da conta</button></div>
+      <p class="help">As notas antigas deste aparelho serão enviadas na primeira sincronização. Sem internet, a correção continua local e tenta enviar quando a conexão voltar.</p>
+    </div>
+  </div>
+  <div class="card"><div class="section-header"><h2>Resultados das avaliações</h2><div class="tools"><button id="exportCSV" class="btn secondary">Exportar CSV</button><button id="clearGrades" class="btn warning">Limpar notas</button></div></div><p class="sub">Sem uma conta conectada, os resultados permanecem neste aparelho. Com a nuvem ativa, os resultados aparecem nos dispositivos que usarem a mesma conta. Exporte um CSV periodicamente como cópia de segurança.</p><div class="table-scroll"><table><thead><tr><th>Estudante</th><th>Modelo</th><th>Acertos</th><th>Nota / valor da prova</th><th>Registrado em</th></tr></thead><tbody id="gradesTable"><tr><td colspan="5">Sem correções registradas.</td></tr></tbody></table></div></div></section>
+ <footer><p>ProvaQR · Projeto independente para uso pedagógico · Dados locais, com sincronização opcional em nuvem · <strong>Teste a leitura antes de usar as notas oficialmente.</strong></p></footer>
+</main>
+<div id="qrHidden" aria-hidden="true" style="position:absolute;left:-9999px;top:0"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+</body></html>
