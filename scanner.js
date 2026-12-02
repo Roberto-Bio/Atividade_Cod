@@ -1,4 +1,4 @@
-import{W,H,CORNERS,CARD_MARKERS,ANSWER_RECT,layout}from './core.js?v=4.1';
+import{W,H,CORNERS,CARD_MARKERS,ANSWER_RECT,layout}from './core.js?v=4.5';
 // All image-processing functions are pure and can be tested without a camera.
 export function detectMarkers(imageData){const{width:w,height:h,data}=imageData;const binary=new Uint8Array(w*h);for(let i=0,p=0;i<binary.length;i++,p+=4){const g=(data[p]*299+data[p+1]*587+data[p+2]*114)/1000;binary[i]=g<105?1:0;}
 const visited=new Uint8Array(w*h),queue=new Int32Array(w*h),byCorner=[[],[],[],[]];const maxDim=Math.max(w,h);const minSize=Math.max(6,maxDim*.007),maxSize=Math.max(32,maxDim*.065);
@@ -14,98 +14,112 @@ export function evaluateBubbles(imageData,fromCorners,qCount,aCount){if(!fromCor
 // Cada vídeo fornece um ImageData; localizar quatro marcas de registro,
 // retificar a perspectiva e analisar somente o centro de cada bolinha.
 
+// v4.5: detecta cartões inclusive com câmera 480×640 e sombras sobre os marcadores.
+// Nenhuma dimensão mínima arbitrária bloqueia a tentativa de leitura.
 export function detectCardMarkers(imageData){
   const {width:w,height:h,data}=imageData,n=w*h;
-  // A4 em vídeo com largura < 520 px não é suficiente para ler bolinhas de ~10 px.
-  if(w<520||h<280)return null;
-  const black=new Uint8Array(n),seen=new Uint8Array(n),queue=new Int32Array(n);
-  for(let p=0,i=0;p<n;p++,i+=4){
-    black[p]=(data[i]*.299+data[i+1]*.587+data[i+2]*.114)<85?1:0;
-  }
-  const minSide=Math.max(10,Math.round(w*.009));
-  const maxSide=Math.min(110,Math.round(w*.11));
-  const candidates=[];
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const start=y*w+x;
-    if(!black[start]||seen[start])continue;
-    let head=0,tail=1,minX=x,maxX=x,minY=y,maxY=y;
-    queue[0]=start;seen[start]=1;
-    while(head<tail){
-      const idx=queue[head++],px=idx%w,py=(idx/w)|0;
-      if(px<minX)minX=px;if(px>maxX)maxX=px;
-      if(py<minY)minY=py;if(py>maxY)maxY=py;
-      let z=idx-1;
-      if(px>0&&black[z]&&!seen[z]){seen[z]=1;queue[tail++]=z;}
-      z=idx+1;if(px<w-1&&black[z]&&!seen[z]){seen[z]=1;queue[tail++]=z;}
-      z=idx-w;if(py>0&&black[z]&&!seen[z]){seen[z]=1;queue[tail++]=z;}
-      z=idx+w;if(py<h-1&&black[z]&&!seen[z]){seen[z]=1;queue[tail++]=z;}
-    }
-    const bw=maxX-minX+1,bh=maxY-minY+1;
-    if(bw<minSide||bh<minSide||bw>maxSide||bh>maxSide)continue;
-    const aspect=bw/bh,fill=tail/(bw*bh);
-    // Quadrados sólidos, não letras, círculos vazios ou padrões do QR.
-    if(aspect<.75||aspect>1.34||fill<.83)continue;
-    candidates.push({x:(maxX+minX)/2,y:(maxY+minY)/2,size:(bw+bh)/2,fill});
-  }
-  if(candidates.length<4)return null;
-  const options=candidates.sort((a,b)=>b.size-a.size).slice(0,22);
+  if(w<160||h<160||!data||data.length<n*4)return null;
+  const gray=new Uint8Array(n);
+  for(let p=0,i=0;p<n;p++,i+=4)gray[p]=Math.round(data[i]*.299+data[i+1]*.587+data[i+2]*.114);
+  const queue=new Int32Array(n);
+  const minSide=Math.max(6,Math.round(Math.min(w,h)*.009));
+  const maxSide=Math.min(130,Math.round(w*.14));
   let best=null,bestScore=Infinity;
-  for(let a=0;a<options.length-3;a++)for(let b=a+1;b<options.length-2;b++)
-  for(let c=b+1;c<options.length-1;c++)for(let d=c+1;d<options.length;d++){
-    const selected=[options[a],options[b],options[c],options[d]].sort((p,q)=>p.y-q.y);
-    const top=selected.slice(0,2).sort((p,q)=>p.x-q.x);
-    const bottom=selected.slice(2).sort((p,q)=>p.x-q.x);
-    const ordered=[top[0],top[1],bottom[1],bottom[0]];
-    const [tl,tr,br,bl]=ordered;
-    const topW=tr.x-tl.x,botW=br.x-bl.x;
-    const leftH=bl.y-tl.y,rightH=br.y-tr.y;
-    if(Math.min(topW,botW)<w*.35||Math.min(leftH,rightH)<h*.20)continue;
-    if(Math.abs(tr.y-tl.y)>.25*topW||Math.abs(br.y-bl.y)>.25*botW)continue;
-    if(Math.abs(bl.x-tl.x)>.30*leftH||Math.abs(br.x-tr.x)>.30*rightH)continue;
-    const ratio=(topW+botW)/(leftH+rightH);
-    if(ratio<.92||ratio>2.70)continue;
-    const sizes=ordered.map(p=>p.size),min=Math.min(...sizes),max=Math.max(...sizes);
-    if(max/min>2.5)continue;
-    const score=Math.abs(Math.log(ratio/1.55))*2
-      +Math.abs(topW-botW)/(topW+botW)
-      +Math.abs(leftH-rightH)/(leftH+rightH)
-      +(max-min)/(max+min)
-      -Math.min(1,(topW+botW)/(2*w))*.4;
-    if(score<bestScore){bestScore=score;best=ordered;}
+  for(const threshold of [52,62,72,85,100]){
+    const seen=new Uint8Array(n),candidates=[];
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const start=y*w+x;
+      if(gray[start]>=threshold||seen[start])continue;
+      let head=0,tail=1,minX=x,maxX=x,minY=y,maxY=y;
+      queue[0]=start;seen[start]=1;
+      while(head<tail){
+        const idx=queue[head++],px=idx%w,py=(idx/w)|0;
+        if(px<minX)minX=px;if(px>maxX)maxX=px;
+        if(py<minY)minY=py;if(py>maxY)maxY=py;
+        let z=idx-1;
+        if(px>0&&gray[z]<threshold&&!seen[z]){seen[z]=1;queue[tail++]=z;}
+        z=idx+1;if(px<w-1&&gray[z]<threshold&&!seen[z]){seen[z]=1;queue[tail++]=z;}
+        z=idx-w;if(py>0&&gray[z]<threshold&&!seen[z]){seen[z]=1;queue[tail++]=z;}
+        z=idx+w;if(py<h-1&&gray[z]<threshold&&!seen[z]){seen[z]=1;queue[tail++]=z;}
+      }
+      const bw=maxX-minX+1,bh=maxY-minY+1;
+      if(bw<minSide||bh<minSide||bw>maxSide||bh>maxSide)continue;
+      const aspect=bw/bh,fill=tail/(bw*bh);
+      // A perspectiva pode tornar quadrados ligeiramente retangulares.
+      if(aspect<.53||aspect>1.88||fill<.80)continue;
+      candidates.push({x:(minX+maxX)/2,y:(minY+maxY)/2,size:Math.sqrt(bw*bh),fill});
+    }
+    // As quatro marcas formam um retângulo grande; fragmentos do QR não.
+    const options=candidates.sort((a,b)=>b.size-a.size).slice(0,22);
+    if(options.length<4)continue;
+    for(let a=0;a<options.length-3;a++)for(let b=a+1;b<options.length-2;b++)
+    for(let c=b+1;c<options.length-1;c++)for(let d=c+1;d<options.length;d++){
+      const selected=[options[a],options[b],options[c],options[d]].sort((p,q)=>p.y-q.y);
+      const top=selected.slice(0,2).sort((p,q)=>p.x-q.x);
+      const bottom=selected.slice(2).sort((p,q)=>p.x-q.x);
+      const ordered=[top[0],top[1],bottom[1],bottom[0]];
+      const [tl,tr,br,bl]=ordered;
+      const topW=tr.x-tl.x,botW=br.x-bl.x,leftH=bl.y-tl.y,rightH=br.y-tr.y;
+      if(Math.min(topW,botW)<w*.32||Math.min(leftH,rightH)<h*.16)continue;
+      if(Math.abs(tr.y-tl.y)>.22*topW||Math.abs(br.y-bl.y)>.22*botW)continue;
+      if(Math.abs(bl.x-tl.x)>.38*leftH||Math.abs(br.x-tr.x)>.38*rightH)continue;
+      const ratio=(topW+botW)/(leftH+rightH);
+      if(ratio<.66||ratio>3.65)continue;
+      const sizes=ordered.map(p=>p.size),min=Math.min(...sizes),max=Math.max(...sizes);
+      if(min<=0||max/min>3.1)continue;
+      // Penalizar desalinhamento; privilegiar os 4 quadrados maiores do mesmo cartão.
+      const score=Math.abs(Math.log(ratio/1.52))*.55
+        +Math.abs(topW-botW)/(topW+botW)*1.2
+        +Math.abs(leftH-rightH)/(leftH+rightH)*1.2
+        +(max-min)/(max+min)*1.1
+        +ordered.reduce((acc,p)=>acc+(1-p.fill),0)*.7
+        +Math.abs(tl.y-tr.y)/Math.max(1,topW)*.6
+        +Math.abs(bl.y-br.y)/Math.max(1,botW)*.6
+        -.4*Math.min(1,(topW+botW)/(2*w));
+      if(score<bestScore){bestScore=score;best=ordered;}
+    }
+    if(best&&bestScore<.27)break;
   }
   return best;
 }
 
+// Leitura de bolinhas por contraste LOCAL, não por um limiar de cinza fixo.
+// Assim a sombra de um telefone não equivale a marcar todas as respostas.
 export function readCardAnswers(imageData,foundMarkers,qCount,aCount){
   if(!foundMarkers||foundMarkers.length!==4)throw Error('Quatro marcas no quadro não identificadas.');
   const transform=homography(CARD_MARKERS,foundMarkers),{width:w,height:h,data}=imageData;
   const answers=[],scores=[];
+  function grayAt(x,y){const px=Math.round(x),py=Math.round(y);if(px<0||py<0||px>=w||py>=h)return null;const k=(py*w+px)*4;return data[k]*.299+data[k+1]*.587+data[k+2]*.114;}
   for(const row of layout(qCount,aCount).cells){
     const values=[];
     for(const b of row.bubbles){
       const center=projectPoint(transform,b.x,b.y);
       const edgeX=projectPoint(transform,b.x+b.radius,b.y);
       const edgeY=projectPoint(transform,b.x,b.y+b.radius);
-      const radX=Math.hypot(edgeX.x-center.x,edgeX.y-center.y),radY=Math.hypot(edgeY.x-center.x,edgeY.y-center.y);
-      const r=Math.max(2,Math.min(radX,radY)*.52);
-      let dark=0,total=0;
-      for(let dy=-Math.ceil(r);dy<=Math.ceil(r);dy++)for(let dx=-Math.ceil(r);dx<=Math.ceil(r);dx++){
-        if(dx*dx+dy*dy>r*r)continue;
-        const px=Math.round(center.x+dx),py=Math.round(center.y+dy);
-        if(px<0||py<0||px>=w||py>=h)continue;
-        const k=(py*w+px)*4;
-        if(data[k]*.299+data[k+1]*.587+data[k+2]*.114<165)dark++;
-        total++;
+      const rx=Math.hypot(edgeX.x-center.x,edgeX.y-center.y);
+      const ry=Math.hypot(edgeY.x-center.x,edgeY.y-center.y);
+      const r=Math.max(2,Math.min(rx,ry));
+      let inSum=0,inN=0,outSum=0,outN=0;
+      const outer=Math.max(4,Math.ceil(r*1.9));
+      for(let dy=-outer;dy<=outer;dy++)for(let dx=-outer;dx<=outer;dx++){
+        const d=Math.hypot(dx,dy);
+        const g=grayAt(center.x+dx,center.y+dy);
+        if(g===null)continue;
+        if(d<=r*.55){inSum+=g;inN++;}
+        else if(d>=r*1.28&&d<=r*1.85){outSum+=g;outN++;}
       }
-      values.push(total?dark/total:0);
+      if(!inN||!outN){values.push(0);continue;}
+      const inner=inSum/inN,background=outSum/outN;
+      const diff=background-inner;
+      const contrast=diff/Math.max(65,background);
+      values.push(diff>=18?Math.max(0,contrast):0);
     }
     const ranked=values.map((v,i)=>({v,i})).sort((p,q)=>q.v-p.v);
     const top=ranked[0],second=ranked[1];
-    const selected=top.v>=.33&&top.v-second.v>=.20&&second.v<.28?top.i:null;
-    // Questões em branco são possíveis; duas preenchidas/ruído devem ser revisadas.
-    const ambiguous=(top.v>=.20&&selected===null)||(selected!==null&&(top.v<.55||second.v>.14));
+    const selected=top.v>=.22&&top.v-second.v>=.13?top.i:null;
+    const ambiguous=(top.v>=.14&&selected===null)||(selected!==null&&(top.v<.34||second.v>.16));
     answers.push(selected);
-    scores.push({values,uncertain:ambiguous,blank:top.v<.20});
+    scores.push({values,uncertain:ambiguous,blank:top.v<.14});
   }
   return {answers,scores,uncertain:scores.filter(x=>x.uncertain).length};
 }

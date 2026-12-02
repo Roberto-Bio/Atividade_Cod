@@ -1,6 +1,6 @@
-import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.4';
-import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.4';
-import{detectCardMarkers,readCardAnswers,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.4';
+import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.5';
+import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.5';
+import{detectCardMarkers,readCardAnswers,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.5';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
@@ -168,7 +168,7 @@ function cameraErrorMessage(err,phase='capture'){
 async function openAndroidCamera(){
   // Evitar solicitar resolução fixa de 1920x1080 na abertura; Androids variam.
   try{
-    return await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+    return await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}}});
   }catch(err){
     // Algumas câmeras frontais/exclusivas falham ao aplicar facingMode.
     if(['NotFoundError','OverconstrainedError','ConstraintNotSatisfiedError'].includes(err.name)){
@@ -308,7 +308,7 @@ async function testQrEngine(){
   }
   const value='PQR1|'+project.id+'|'+(project.versions?.[0]?.id||'A')+'|'+project.qCount+'|'+project.aCount;
   try{
-    const {qrDataUrl}=await import('./exporters.js?v=4.4');
+    const {qrDataUrl}=await import('./exporters.js?v=4.5');
     const src=await qrDataUrl(value);
     const im=new Image();im.src=src;await im.decode();
     const canvas=document.createElement('canvas');canvas.width=360;canvas.height=360;
