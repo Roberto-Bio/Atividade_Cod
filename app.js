@@ -1,7 +1,7 @@
 import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=5.0';
 import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=5.0';
 import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=5.0';
-import{isCloudConfigured,initializeCloudClient,ensureGradeIds,newGradeId,mergeResults,getCloudRows,sendCloudRows}from './cloud-sync.js?v=5.0';
+import{isCloudConfigured,initializeCloudClient,ensureGradeIds,newGradeId,mergeResults,getCloudRows,sendCloudRows}from './cloud-sync.js?v=5.2';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
@@ -9,6 +9,12 @@ let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
 const cloudDeletedKey='pqr_deleted_grades_v1',cloudOwnerKey='pqr_cloud_owner_v1';
 let deletedGrades=JSON.parse(localStorage.getItem(cloudDeletedKey)||'[]');
 let cloudClient=null,cloudUser=null,cloudBusy=false,cloudRerun=false,cloudTimer=null;
+// Preserve an incoming Supabase recovery callback until the auth client has read it.
+// setTab() modifies location.hash and would otherwise erase the one-time token.
+const incomingParams=new URLSearchParams(location.hash.startsWith('#')?location.hash.slice(1):'');
+const cloudRecoveryHint=incomingParams.get('type')==='recovery'||new URLSearchParams(location.search).get('type')==='recovery';
+const cloudAuthCallbackPending=cloudRecoveryHint||incomingParams.has('access_token')||new URLSearchParams(location.search).has('code');
+let cloudRecoveryActive=false;
 const cleanId=ensureGradeIds(grades);grades=cleanId.grades;
 if(cleanId.changed)localStorage.setItem(gradeKey,JSON.stringify(grades));
 let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:'',readings:[],lastReadAt:0};
@@ -20,7 +26,7 @@ function persistDeleted(){localStorage.setItem(cloudDeletedKey,JSON.stringify(de
 function escapeHTML(s){return String(s||'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))}
 function notify(msg){const toast=$('toast');toast.textContent=msg;toast.style.display='block';clearTimeout(notify.timer);notify.timer=setTimeout(()=>toast.style.display='none',5400)}
 function handle(fn){return async e=>{try{await fn(e)}catch(err){console.error(err);notify('Erro: '+err.message)}}}
-function setTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===t));document.body.classList.toggle('correction-mode',t==='corrigir');if(t!=='corrigir'&&qrCamera.active)stopQrCamera();if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);if(t==='resultados'&&cloudUser)void syncCloudNow();}
+function setTab(t){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===t));document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active',x.id===t));document.body.classList.toggle('correction-mode',t==='corrigir');if(t!=='corrigir'&&qrCamera.active)stopQrCamera();if(location.hash!=='#'+t)history.replaceState(null,'','#'+t);if(t==='resultados'&&cloudUser&&!cloudRecoveryActive)void syncCloudNow();}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.tab)));
 function syncSettings(){project.title=$('examTitle').value.trim()||'Avaliação sem título';project.teacher=$('teacher').value.trim();project.qCount=Number($('qCount').value);project.aCount=Number($('aCount').value);project.vCount=Number($('vCount').value);project.examValue=normalizeExamValue({examValue:$('examValue').value});project.shuffleChoices=$('shuffleChoices').checked;}
 function reflect(){project.examValue=normalizeExamValue(project);$('examTitle').value=project.title||'';$('teacher').value=project.teacher||'';$('qCount').value=project.qCount||20;$('aCount').value=project.aCount||4;$('vCount').value=project.vCount||4;$('examValue').value=project.examValue;$('scanExamValue').value=project.examValue;$('shuffleChoices').checked=Boolean(project.shuffleChoices);renderQuestions();renderVersions();renderGrades();if(entry.version)updateGradePreview()}
@@ -425,8 +431,9 @@ function cloudStatus(message,state='neutral'){
 function cloudUi(){
   const configured=isCloudConfigured();
   $('cloudSetupInfo').hidden=configured;
-  $('cloudLoginForm').hidden=!configured||Boolean(cloudUser);
-  $('cloudConnected').hidden=!configured||!cloudUser;
+  $('cloudLoginForm').hidden=!configured||Boolean(cloudUser)||cloudRecoveryActive;
+  $('cloudRecoveryForm').hidden=!configured||!cloudRecoveryActive;
+  $('cloudConnected').hidden=!configured||!cloudUser||cloudRecoveryActive;
   if(cloudUser)$('cloudUserEmail').textContent=cloudUser.email||'Professor conectado';
 }
 function cloudOwnerOk(id){
@@ -439,7 +446,7 @@ function cloudOwnerOk(id){
   return true;
 }
 async function syncCloudNow(){
-  if(!cloudClient||!cloudUser)return false;
+  if(!cloudClient||!cloudUser||cloudRecoveryActive)return false;
   if(cloudBusy){cloudRerun=true;return false;}
   if(!cloudOwnerOk(cloudUser.id))return false;
   if(navigator.onLine===false){cloudStatus('Sem conexão: as notas continuam salvas no aparelho e serão enviadas quando a internet voltar.','error');return false;}
@@ -467,9 +474,16 @@ async function showCloudSession(){
   const {data,error}=await cloudClient.auth.getSession();
   if(error)throw error;
   cloudUser=data.session?.user||null;
+  if(cloudRecoveryHint&&cloudUser)cloudRecoveryActive=true;
   cloudUi();
-  if(cloudUser){await syncCloudNow();}
-  else cloudStatus('A nuvem está preparada. Entre com a mesma conta no Android e no computador para compartilhar as notas.');
+  if(cloudRecoveryActive){
+    cloudStatus('Link de recuperação reconhecido. Defina sua nova senha abaixo.');
+    setTab('resultados');
+  }else if(cloudUser){
+    await syncCloudNow();
+  }else{
+    cloudStatus(cloudRecoveryHint?'O link de recuperação expirou ou não pôde ser validado. Solicite um novo e-mail.':'A nuvem está preparada. Entre com a mesma conta no Android e no computador para compartilhar as notas.',cloudRecoveryHint?'error':'neutral');
+  }
 }
 $('cloudLogin').addEventListener('click',handle(async()=>{
   if(!cloudClient)throw Error('Configure o banco de dados antes de entrar.');
@@ -496,6 +510,38 @@ $('cloudSignup').addEventListener('click',handle(async()=>{
   if(cloudUser)await syncCloudNow();
   else cloudStatus('Conta solicitada. Confira seu e-mail de confirmação; depois use Entrar.');
 }));
+$('cloudForgotPassword').addEventListener('click',handle(async()=>{
+  if(!cloudClient)throw Error('Conexão com a nuvem indisponível.');
+  const email=$('cloudEmail').value.trim();
+  if(!email||!$('cloudEmail').checkValidity())throw Error('Informe um e-mail válido no campo E-mail do professor.');
+  const btn=$('cloudForgotPassword');btn.disabled=true;
+  try{
+    // Exact app URL: authorized in Supabase Authentication > URL Configuration.
+    const redirectTo=`${location.origin}${location.pathname}`;
+    const {error}=await cloudClient.auth.resetPasswordForEmail(email,{redirectTo});
+    if(error)throw error;
+    cloudStatus('Se o e-mail estiver cadastrado, você receberá um link para definir uma nova senha. Confira sua caixa de entrada e spam.');
+    notify('Solicitação enviada. Abra o e-mail de recuperação.');
+  }finally{btn.disabled=false;}
+}));
+$('cloudSetPassword').addEventListener('click',handle(async()=>{
+  if(!cloudClient||!cloudRecoveryActive)throw Error('Abra primeiro o link de recuperação recebido por e-mail.');
+  const password=$('cloudNewPassword').value,confirmation=$('cloudConfirmPassword').value;
+  if(password.length<8)throw Error('A nova senha precisa ter pelo menos 8 caracteres.');
+  if(password!==confirmation)throw Error('As duas senhas digitadas não são iguais.');
+  const btn=$('cloudSetPassword');btn.disabled=true;
+  try{
+    const {data,error}=await cloudClient.auth.updateUser({password});
+    if(error)throw error;
+    $('cloudNewPassword').value='';$('cloudConfirmPassword').value='';
+    cloudRecoveryActive=false;
+    cloudUser=data?.user||cloudUser;
+    cloudUi();
+    cloudStatus('Senha alterada com sucesso! Você está conectado. Sincronize as notas deste aparelho.','ok');
+    notify('Nova senha salva com sucesso.');
+    if(cloudUser&&cloudOwnerOk(cloudUser.id))await syncCloudNow();
+  }finally{btn.disabled=false;}
+}));
 $('cloudLogout').addEventListener('click',handle(async()=>{
   if(!cloudClient)return;
   const {error}=await cloudClient.auth.signOut();if(error)throw error;
@@ -508,6 +554,20 @@ async function startCloud(){
   }
   try{
     cloudClient=initializeCloudClient();cloudUi();
+    cloudClient.auth.onAuthStateChange((event,session)=>{
+      if(event==='PASSWORD_RECOVERY'){
+        cloudRecoveryActive=true;
+        cloudUser=session?.user||cloudUser;
+        cloudUi();
+        cloudStatus('E-mail confirmado. Informe a nova senha no formulário abaixo.');
+        // Delay tab switch until the auth library has consumed its recovery URL.
+        queueMicrotask(()=>setTab('resultados'));
+      }else if(event==='SIGNED_OUT'){
+        cloudUser=null;
+        cloudRecoveryActive=false;
+        cloudUi();
+      }
+    });
     await showCloudSession();
     window.addEventListener('online',()=>void syncCloudNow());
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)void syncCloudNow();});
@@ -516,4 +576,10 @@ async function startCloud(){
 }
 void startCloud();
 
-reflect();const desiredTab=location.hash.slice(1);if(['criar','versoes','corrigir','resultados'].includes(desiredTab))setTab(desiredTab);else if(matchMedia('(max-width:600px)').matches&&project.versions?.length)setTab('corrigir');if(!project.questions.length)notify('Para começar, clique em “Carregar demonstração (6 questões)” ou importe sua atividade.');
+reflect();const desiredTab=location.hash.slice(1);
+// Do not rewrite the fragment before Supabase has exchanged the recovery token.
+if(!cloudAuthCallbackPending){
+  if(['criar','versoes','corrigir','resultados'].includes(desiredTab))setTab(desiredTab);
+  else if(matchMedia('(max-width:600px)').matches&&project.versions?.length)setTab('corrigir');
+}
+if(!project.questions.length)notify('Para começar, clique em “Carregar demonstração (6 questões)” ou importe sua atividade.');

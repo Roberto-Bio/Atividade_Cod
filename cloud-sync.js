@@ -1,5 +1,5 @@
 // ProvaQR v5 — sincronização privada de notas por usuário autenticado.
-import {CLOUD_SETTINGS} from './cloud-config.js?v=5.0';
+import {CLOUD_SETTINGS} from './cloud-config.js?v=5.2';
 
 export const CLOUD_TABLE = 'provaqr_results';
 export function isCloudConfigured(settings=CLOUD_SETTINGS){
@@ -75,6 +75,6 @@ export function initializeCloudClient(){
   const factory=typeof window!=='undefined'?window.supabase?.createClient:null;
   if(typeof factory!=='function')throw Error('A biblioteca de sincronização não carregou. Verifique a internet e atualize a página.');
   return factory(CLOUD_SETTINGS.url.replace(/\/$/,''),CLOUD_SETTINGS.publishableKey,{
-    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}
+    auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
   });
 }
