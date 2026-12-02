@@ -12,10 +12,10 @@
  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/jsqr@1.4.0/dist/jsQR.js';document.head.appendChild(s)"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
- <script type="module" src="app.js?v=4.3"></script>
+ <script type="module" src="app.js?v=4.4"></script>
 </head>
 <body>
-<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 4.3 · leitor QR aprimorado</span><span>PC + Android</span></div></div></header>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 4.4 · diagnóstico do QR</span><span>PC + Android</span></div></div></header>
 <main class="container">
  <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, a câmera lê o QR Code e reconhece as bolinhas ao vivo, sem fotografar nem digitar as alternativas.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
@@ -60,7 +60,8 @@
             
             <label class="btn secondary file-btn">Importar gabaritos (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
          </div>
-         <div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o cartão inferior inteiro; não precisa fotografar nem digitar as respostas.</div>
+         <div id="qrReaderInfo" class="help" aria-live="polite">Aguardando a câmera.</div><div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o cartão inferior inteiro; não precisa fotografar nem digitar as respostas.</div>
+         <details class="qr-manual"><summary>Diagnóstico do leitor QR (sem imprimir nem fotografar)</summary><p class="help">Testa se este celular consegue decodificar um QR gerado pelo próprio ProvaQR. Não altera avaliações.</p><button type="button" id="testQrEngine" class="btn secondary">Testar leitor QR do celular</button><div id="qrEngineResult" class="help" aria-live="polite"></div></details>
          <details class="qr-manual">
            <summary>Leitura automática indisponível? Correção manual de emergência</summary>
            <div class="qr-manual-fields">

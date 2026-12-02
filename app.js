@@ -1,11 +1,11 @@
-import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.1';
-import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.3';
-import{detectCardMarkers,readCardAnswers,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.1';
+import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=4.4';
+import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=4.4';
+import{detectCardMarkers,readCardAnswers,qrInsideCard,homography,projectPoint}from './scanner.js?v=4.4';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
 let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
 let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
-let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0};
+let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:''};
 let entry={version:null,answers:[],uncertain:[],source:null};
 function fmtPoint(n){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
@@ -54,9 +54,15 @@ function stopQrCamera(){
   $('startQrCamera').hidden=false;
   qrCamera.busy=false;qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;
 }
-function makeDetector(){
+async function makeDetector(){
   if(!('BarcodeDetector' in window))return null;
-  try{return new window.BarcodeDetector({formats:['qr_code']});}catch{return null;}
+  try{
+    if(typeof window.BarcodeDetector.getSupportedFormats==='function'){
+      const formats=await window.BarcodeDetector.getSupportedFormats();
+      if(!formats.includes('qr_code'))return null;
+    }
+    return new window.BarcodeDetector({formats:['qr_code']});
+  }catch(e){console.warn('Leitor nativo de QR indisponível:',e);return null;}
 }
 // Tenta reconhecer o QR por dois métodos: detector nativo e jsQR.
 async function decodeQrCanvas(canvas,detector){
@@ -188,9 +194,11 @@ async function startQrCamera(){
     await video.play();
     qrCamera.active=true;qrCamera.busy=false;qrCamera.lastAttempt=0;
     qrCamera.lastSignature='';qrCamera.stableCount=0;qrCamera.qrMatch=null;qrCamera.qrSeenAt=0;qrCamera.frameIndex=0;
-    qrCamera.detector=makeDetector();
+    qrCamera.detector=await makeDetector();
+    qrCamera.attempts=0;qrCamera.framesRead=0;qrCamera.engineError='';
     $('startQrCamera').hidden=true;
-    qrMessage(qrCamera.detector||window.jsQR?'Câmera pronta. Aponte para o QR e mostre o cartão de respostas inteiro.':'A câmera abriu, mas a biblioteca de leitura QR não carregou. Confira sua conexão com a internet e atualize a página.');
+    $('qrReaderInfo').textContent=`Câmera: ${video.videoWidth}×${video.videoHeight} · QR nativo: ${qrCamera.detector?'ativo':'indisponível'} · Biblioteca jsQR: ${typeof window.jsQR==='function'?'ativa':'NÃO carregou'}`;
+    qrMessage(qrCamera.detector||typeof window.jsQR==='function'?'Câmera pronta. Aponte para o QR e mostre o quadro de respostas inteiro.':'A câmera abriu, mas nenhum decodificador QR está disponível. Abra o diagnóstico abaixo para verificar as bibliotecas.');
     qrCamera.frame=requestAnimationFrame(scanCameraFrame);
   }catch(err){
     console.error('ProvaQR câmera Android:',err);
@@ -203,7 +211,7 @@ async function scanCameraFrame(now){
   if(qrCamera.busy||now-qrCamera.lastAttempt<400){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
   const video=$('qrVideo');
   if(video.readyState<2||!video.videoWidth){qrCamera.frame=requestAnimationFrame(scanCameraFrame);return;}
-  qrCamera.busy=true;qrCamera.lastAttempt=now;qrCamera.frameIndex++;
+  qrCamera.busy=true;qrCamera.lastAttempt=now;qrCamera.frameIndex++;qrCamera.attempts++;
   const canvas=document.createElement('canvas');
   const scale=Math.min(1,1280/video.videoWidth);
   canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
@@ -211,7 +219,7 @@ async function scanCameraFrame(now){
   try{
     // O QR pode ser lido próximo à câmera e, na sequência, o professor afasta
     // o mesmo cartão para mostrar as bolinhas; não exigimos o QR em cada frame.
-    if(!qrCamera.detector&&!window.jsQR){
+    if(!qrCamera.detector&&typeof window.jsQR!=='function'){
       qrMessage('Leitor de QR indisponível: a biblioteca jsQR não carregou. Atualize a página com internet ativa.');
       return;
     }
@@ -223,6 +231,10 @@ async function scanCameraFrame(now){
       if(markers)qr=await decodeQrFromCard(canvas,markers,qrCamera.detector);
     }
     if(!qrCamera.active)return;
+    qrCamera.framesRead++;
+    if(qrCamera.framesRead%4===0){
+      $('qrReaderInfo').textContent=`Câmera ${canvas.width}×${canvas.height} · jsQR ${typeof window.jsQR==='function'?'OK':'AUSENTE'} · Nativo ${qrCamera.detector?'OK':'indisponível'} · Análises: ${qrCamera.framesRead} · QR: ${qrCamera.qrMatch?'identificado':'ainda não identificado'}`;
+    }
     if(qr){
       const version=validateQr(qr.data);
       if(qrCamera.qrMatch?.id!==version.id){qrCamera.stableCount=0;qrCamera.lastSignature='';}
@@ -286,6 +298,30 @@ async function scanCameraFrame(now){
   }
 }
 
+async function testQrEngine(){
+  const el=$('qrEngineResult');
+  el.textContent='Testando os decodificadores QR sem usar a câmera...';
+  const native=await makeDetector();
+  const details=[`jsQR: ${typeof window.jsQR==='function'?'carregado':'NÃO carregou'}`,`BarcodeDetector (QR): ${native?'disponível':'indisponível'}`,`Projeto privado: ${project.versions?.length||0} versões`];
+  if(typeof window.QRCode!=='function'){
+    details.push('Gerador QR: não carregado');el.textContent=details.join(' · ');return;
+  }
+  const value='PQR1|'+project.id+'|'+(project.versions?.[0]?.id||'A')+'|'+project.qCount+'|'+project.aCount;
+  try{
+    const {qrDataUrl}=await import('./exporters.js?v=4.4');
+    const src=await qrDataUrl(value);
+    const im=new Image();im.src=src;await im.decode();
+    const canvas=document.createElement('canvas');canvas.width=360;canvas.height=360;
+    const c=canvas.getContext('2d',{willReadFrequently:true});c.fillStyle='#fff';c.fillRect(0,0,360,360);
+    c.imageSmoothingEnabled=false;c.drawImage(im,40,40,280,280);
+    const data=await decodeQrCanvas(canvas,native);
+    details.push(`Autoteste QR: ${data?.data===value?'APROVADO':data?'DECODIFICOU TEXTO DIFERENTE':'FALHOU'}`);
+    if(data&&data.data!==value)details.push(`Lido: ${data.data}`);
+    details.push('Se o autoteste passar e a câmera não ler, precisamos investigar os quadros da câmera e a luz/autofoco, não o tamanho impresso.');
+    el.textContent=details.join(' · ');
+  }catch(e){details.push('Erro no autoteste: '+(e?.message||String(e)));el.textContent=details.join(' · ');}
+}
+$('testQrEngine').addEventListener('click',handle(testQrEngine));
 $('startQrCamera').addEventListener('click',handle(startQrCamera));
 $('stopQrCamera').addEventListener('click',stopQrCamera);
 $('newQr').addEventListener('click',handle(async()=>{resetQrEntry();await startQrCamera();}));
