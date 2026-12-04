@@ -1,0 +1,210 @@
+// ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
+import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
+import {makeGabaritosPdf} from './gabaritos.js';
+
+const $ = (id)=>document.getElementById(id);
+const safe = (value)=>String(value??'');
+const slug = s=>safe(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,45);
+let zipReady=null;
+let importState=null;
+function status(id,message,kind=''){const el=$(id);el.textContent=message;el.className='status '+kind;}
+function required(condition,message){if(!condition)throw Error(message);}
+function saveBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+function strip(s){return safe(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
+
+async function readPdf(file){
+ required(window.pdfjsLib,'Biblioteca PDF indisponível; verifique a conexão.');
+ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+ let text='';
+ for(let p=1;p<=pdf.numPages;p++){
+  const page=await pdf.getPage(p),content=await page.getTextContent(),width=page.view[2]-page.view[0];
+  const items=content.items.filter(it=>it.str?.trim()).map(it=>({s:it.str,x:it.transform[4],y:it.transform[5]}));
+  const split=items.filter(it=>it.x>width*.53).length>10 && items.filter(it=>it.x<width*.46).length>10;
+  const groups=split?[items.filter(it=>it.x<width*.52),items.filter(it=>it.x>=width*.52)]:[items];
+  for(const group of groups){group.sort((a,b)=>Math.abs(a.y-b.y)>2?b.y-a.y:a.x-b.x);let lastY=null;
+   for(const it of group){text+=lastY===null?'':Math.abs(lastY-it.y)>2?'\n':' ';text+=it.s;lastY=it.y;}
+   text+='\n';
+  }
+ }
+ required(text.trim().length>20,'O PDF não contém texto selecionável suficiente. Envie um DOCX ou utilize OCR antes de importar.');
+ return {text,images:[]};
+}
+async function readDocx(file){
+ required(window.mammoth,'Biblioteca DOCX indisponível; verifique a conexão.');
+ const bytes=await file.arrayBuffer();
+ const raw=await mammoth.extractRawText({arrayBuffer:bytes});
+ const html=await mammoth.convertToHtml({arrayBuffer:bytes});
+ const root=document.createElement('div');root.innerHTML=html.value;
+ const images=[];const lines=[];
+ // Captura as figuras do Word para serem inseridas como OBJETOS, não páginas rasterizadas.
+ for(const block of root.querySelectorAll('p,h1,h2,h3,li,td')){
+  if(block.closest('td') && block.tagName!=='TD')continue;
+  const content=safe(block.textContent).trim();
+  if(content)lines.push(content);
+  for(const img of block.querySelectorAll('img[src^="data:image/"]')){
+   const n=images.push(img.src)-1;
+   lines.push(`[[PROVAQR_IMAGEM_${n}]]`);
+  }
+ }
+ const text=lines.join('\n')||raw.value;
+ return {text,images};
+}
+async function readInput(file){
+ required(file,'Envie a atividade original.');
+ if(/\.docx$/i.test(file.name))return await readDocx(file);
+ if(/\.pdf$/i.test(file.name))return await readPdf(file);
+ if(/\.(txt|csv)$/i.test(file.name))return {text:await file.text(),images:[]};
+ throw Error('Formato não suportado: '+file.name);
+}
+// Aceita questões de 1 a 40 (banco pode conter até 200). Converte apenas conteúdo identificado;
+// nunca inclui questões fictícias ou exemplos no banco real.
+export function parseQuestionBank(raw,count,images=[]){
+ const lines=safe(raw).replace(/\r/g,'').replace(/\u00a0/g,' ').split('\n').map(s=>s.trim()).filter(Boolean);
+ const questions=[];let current=null,option=-1;
+ for(const line of lines){
+  let m=line.match(/^(?:QUEST[AÃ]O\s*)?(\d{1,3})\s*[.)\-:]\s*(.*)$/i);
+  if(m){current={id:makeId(),number:Number(m[1]),text:m[2],options:Array(count).fill(''),answer:-1,figures:[]};questions.push(current);option=-1;continue;}
+  const img=line.match(/^\[\[PROVAQR_IMAGEM_(\d+)\]\]$/);
+  if(img){if(current&&images[+img[1]])current.figures.push(images[+img[1]]);continue;}
+  m=line.match(/^([A-Ha-h])\s*[)\.\-:]\s*(.*)$/);
+  if(m&&current){const ix=m[1].toUpperCase().charCodeAt(0)-65;if(ix<count){option=ix;current.options[ix]=m[2];}continue;}
+  if(current){if(option>=0)current.options[option]+=(current.options[option]?' ':'')+line;
+   else current.text+=(current.text?' ':'')+line;}
+ }
+ const valid=questions.filter(q=>q.text && q.options.every(s=>s.trim()));
+ return {questions:valid,detected:questions.length,rejected:questions.length-valid.length};
+}
+// Interpreta formatos 1-A, 1. A, 1: A, "01 A" ou sequências "A C D B".
+export function parseAnswerKey(raw,n,options){
+ const text=safe(raw).replace(/\r/g,' ').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const allowed=ALPHABET.slice(0,options);
+ const pairs=[...text.matchAll(/(?:^|[\s,;|])(?:Q(?:UESTAO)?\s*)?0*(\d{1,3})\s*[.):-]?\s*([A-H])\b/g)];
+ const found=new Map();let duplicated=false;
+ for(const match of pairs){const index=+match[1];if(index<1||index>n||!allowed.includes(match[2]))continue;
+  if(found.has(index)&&found.get(index)!==match[2])duplicated=true;
+  found.set(index,match[2]);}
+ if(duplicated)throw Error('Gabarito com respostas conflitantes para a mesma questão.');
+ if(found.size===n)return Array.from({length:n},(_,i)=>allowed.indexOf(found.get(i+1)));
+ // Não interpretar automaticamente letras soltas de um texto narrativo como respostas.
+ const minimal=text.replace(/\bGABARITO\b|\bRESPOSTAS\b|\bCORRETAS\b/g,' ').replace(/[^A-H\s,;|]/g,' ').trim();
+ const letters=minimal.split(/[\s,;|]+/).filter(Boolean);
+ if(letters.length===1 && letters[0].length===n && [...letters[0]].every(c=>allowed.includes(c)))return [...letters[0]].map(c=>allowed.indexOf(c));
+ if(letters.length===n&&letters.every(s=>s.length===1&&allowed.includes(s)))return letters.map(s=>allowed.indexOf(s));
+ throw Error(`O gabarito tem ${found.size} respostas numeradas reconhecidas, mas são necessárias ${n}. Informe, por exemplo: 1-A, 2-C, 3-D...`);
+}
+const xmlText=s=>escapeXml(s);
+const p=(text,bold=false,spaceAfter=90,keepNext=false)=>`<w:p><w:pPr><w:spacing w:after="${spaceAfter}"/>${keepNext?'<w:keepNext/><w:keepLines/>':''}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="19"/>${bold?'<w:b/>':''}</w:rPr><w:t xml:space="preserve">${xmlText(text)}</w:t></w:r></w:p>`;
+function imageXml(rId,n,cx,cy){return `<w:p><w:pPr><w:spacing w:after="75"/><w:keepNext/><w:keepLines/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Figura da questão ${n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="figura-${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;}
+async function sizeOfDataUrl(src){return await new Promise((resolve)=>{const im=new Image();im.onload=()=>resolve({w:im.naturalWidth,h:im.naturalHeight});im.onerror=()=>resolve({w:500,h:400});im.src=src;});}
+export async function createEditableDocx(project,version,figuresById){
+ required(window.JSZip,'Biblioteca ZIP/Word indisponível.');
+ const zip=new JSZip(),body=[],media=[],rels=[];
+ const header=`${p(project.title,true,20)}${p(`Professor(a): ${project.teacher||'________________'}   |   Modelo ${version.id}   |   Valor: ${project.examValue} pontos`,false,15)}${p('Aluno(a): ___________________________________   Turma: __________  Data: ____/____/____',false,25)}`;
+ for(let i=0;i<version.questions.length;i++){
+  const q=version.questions[i];
+  body.push(p(`${i+1}. ${q.text}`,true,65,true));
+  for(const imageSrc of figuresById.get(q.questionId)||[]){
+   const match=imageSrc.match(/^data:image\/(png|jpe?g);base64,(.+)$/i);
+   if(!match)continue;
+   const ext=match[1].toLowerCase()==='png'?'png':'jpeg';
+   const id=media.length+1,relId=`rIdImg${id}`,name=`figura-${id}.${ext}`;
+   const sz=await sizeOfDataUrl(imageSrc);const width=2450000,height=Math.round(width*sz.h/sz.w);
+   media.push({name,base64:match[2]});
+   rels.push(`<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}"/>`);
+   body.push(imageXml(relId,id,width,Math.min(height,4200000)));
+  }
+  q.options.forEach((option,j)=>body.push(p(`${ALPHABET[j]}) ${option}`,false,j===q.options.length-1?130:50,j<q.options.length-1)));
+ }
+ // O Word recria automaticamente as duas colunas, e cada texto e figura permanece editável.
+ body.push('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1260" w:right="900" w:bottom="800" w:left="900" w:header="280" w:footer="280" w:gutter="0"/><w:cols w:num="2" w:space="300"/></w:sectPr>');
+ zip.file('[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>`);
+ zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+ rels.push('<Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>');
+ zip.file('word/_rels/document.xml.rels',`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`);
+ // Add a headerReference to the section properties rather than into the body text.
+ body[body.length-1]=body[body.length-1].replace('<w:sectPr>','<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/>');
+ zip.file('word/document.xml',`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${body.join('')}</w:body></w:document>`);
+ zip.file('word/header1.xml',`<?xml version="1.0" encoding="UTF-8"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${header}</w:hdr>`);
+ media.forEach(img=>zip.file('word/media/'+img.name,img.base64,{base64:true}));
+ return await zip.generateAsync({type:'blob',compression:'DEFLATE'});
+}
+export async function createExamPdf(project,version,figuresById=new Map()){
+ const jsPDF=window.jspdf?.jsPDF;required(jsPDF,'Biblioteca PDF indisponível.');
+ const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
+ const margin=14,top=34,bottom=283,gap=7,colWidth=(210-margin*2-gap)/2;let page=1,col=0,y=top;
+ const header=()=>{doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(safe(project.title).slice(0,90),14,14);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(`Modelo ${version.id}   |   ${project.examValue} pontos   |   ${safe(project.teacher).slice(0,65)}`,14,21);doc.text('Aluno(a): __________________________________  Turma: __________',14,27);doc.setDrawColor(180);doc.line(14,29,196,29);};
+ header();
+ const move=(lines)=>{const needed=lines*4.15+3;if(y+needed>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}};
+ for(let i=0;i<version.questions.length;i++){
+  const q=version.questions[i],x=margin+col*(colWidth+gap);
+  doc.setFont('helvetica','bold');doc.setFontSize(9);
+  const lines=doc.splitTextToSize(`${i+1}. ${q.text}`,colWidth-2);
+  move(lines.length+q.options.length*2+2);
+  doc.text(lines,x,y);y+=lines.length*4.15+2;
+  for(const figure of figuresById.get(q.questionId)||[]){
+   if(!/^data:image\/(?:png|jpe?g);base64,/i.test(figure))continue;
+   const dims=await sizeOfDataUrl(figure);
+   const w=colWidth-5,h=Math.min(65,w*(dims.h/dims.w));
+   if(y+h+3>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}
+   doc.addImage(figure,/^data:image\/png/i.test(figure)?'PNG':'JPEG',margin+col*(colWidth+gap),y,w,h);
+   y+=h+3;
+  }
+  doc.setFont('helvetica','normal');
+  for(let a=0;a<q.options.length;a++){
+   const opts=doc.splitTextToSize(`${ALPHABET[a]}) ${q.options[a]}`,colWidth-2);
+   if(y+opts.length*4.15>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}
+   doc.text(opts,margin+col*(colWidth+gap),y);y+=opts.length*4.15+1;
+  }y+=3;
+ }
+ return doc.output('blob');
+}
+async function process(){
+ const button=$('process');button.disabled=true;zipReady=null;$('downloadAgain').disabled=true;
+ try{
+  required(window.JSZip&&window.jspdf?.jsPDF&&window.QRCode,'Uma ou mais bibliotecas não carregaram. Confirme sua conexão com a internet.');
+  const file=$('examFile').files[0],qCount=Number($('qCount').value),aCount=Number($('aCount').value),vCount=Number($('vCount').value),examValue=Number($('examValue').value);
+  required(file,'Selecione o DOCX ou PDF da avaliação.');
+  required(Number.isInteger(qCount)&&qCount>=1&&qCount<=40,'Questões por prova: 1 a 40.');
+  required(Number.isInteger(aCount)&&aCount>=2&&aCount<=8,'Alternativas: 2 a 8.');
+  required(Number.isInteger(vCount)&&vCount>=1&&vCount<=100,'Versões: 1 a 100.');
+  required(Number.isFinite(examValue)&&examValue>0&&examValue<=100,'Valor da prova: maior que zero, até 100 pontos.');
+  status('importStatus','Lendo a atividade e localizando as questões...');
+  const document=await readInput(file);
+  const parsed=parseQuestionBank(document.text,aCount,document.images);
+  required(parsed.questions.length>=qCount,`Foram encontradas apenas ${parsed.questions.length} questões completas de ${parsed.detected} detectadas. Revise o arquivo e as alternativas.`);
+  const sourceKeyFile=$('answerFile').files[0];
+  let answerText=$('keyText').value.trim();
+  if(sourceKeyFile){const key=await readInput(sourceKeyFile);answerText+='\n'+key.text;}
+  const answerIndices=parseAnswerKey(answerText,parsed.questions.length,aCount);
+  parsed.questions.forEach((q,i)=>q.answer=answerIndices[i]);
+  const figuresById=new Map(parsed.questions.map(q=>[q.id,q.figures]));
+  const questions=parsed.questions.map(({figures,number,...q})=>q);
+  const project={id:makeId(),title:$('title').value.trim()||'Avaliação',teacher:$('teacher').value.trim(),qCount,aCount,vCount,examValue,shuffleChoices:$('shuffleChoices').checked,questions,versions:[]};
+  project.versions=generateVersions(project);
+  importState={project,figuresById};
+  $('preview').hidden=false;$('preview').textContent=questions.slice(0,3).map((q,i)=>`${i+1}. ${q.text}\n${q.options.map((x,j)=>`${ALPHABET[j]}) ${x}`).join('\n')}\nResposta: ${ALPHABET[q.answer]}`).join('\n\n')+'\n\n(Prévia das três primeiras questões; confira o arquivo gerado.)';
+  status('importStatus',`${parsed.questions.length} questões reconhecidas (${parsed.rejected} descartadas por estarem incompletas). Gabarito importado e validado.`, 'ok');
+  const zip=new JSZip();
+  for(let i=0;i<project.versions.length;i++){
+   const version=project.versions[i];
+   status('resultStatus',`Gerando provas editáveis e PDFs: ${i+1}/${project.versions.length}...`);
+   zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,await createEditableDocx(project,version,figuresById));
+   // PDF usa texto nativo. Para figuras e layout complexo, conferir o DOCX na impressão.
+   zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await createExamPdf(project,version,figuresById));
+  }
+  status('resultStatus','Gerando gabaritos QR compatíveis com o leitor óptico...');
+  zip.file('Gabaritos_QR/Gabaritos_por_modelo.pdf',await makeGabaritosPdf(project,project.versions));
+  zip.file('projeto_privado.json',JSON.stringify(project,null,2));
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: texto editável em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: texto da prova; em avaliações com imagens, exporte o DOCX revisado para PDF no Word.\nGabaritos QR: leia com o corretor original do ProvaQR.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
+  localStorage.setItem('pqr_project_v1',JSON.stringify(project));
+  zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
+  const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
+  saveBlob(zipReady,name);$('downloadAgain').disabled=false;
+  status('resultStatus',`Pronto: ${project.versions.length} modelos, ${qCount} questões por prova, ${aCount} alternativas, valor ${examValue} pontos.\nZIP baixado. O projeto privado também foi salvo neste navegador para uso no corretor.`, 'ok');
+ }catch(error){console.error(error);status('resultStatus',error.message||'Falha ao processar.', 'error');}
+ finally{button.disabled=false;}
+}
+$('process').addEventListener('click',process);
+$('downloadAgain').addEventListener('click',()=>{if(zipReady)saveBlob(zipReady,'ProvaQR_avaliacoes.zip');});
+$('examFile').addEventListener('change',()=>{status('importStatus',`Arquivo escolhido: ${$('examFile').files[0]?.name||'nenhum'}. Configure a atividade e clique em gerar.`);});
