@@ -4,15 +4,19 @@ export function balancedPrintOrder(versions,total){
  if(!versions?.length)throw Error('Não há modelos de avaliação.');
  const ids=versions.map(v=>v.id),per=Math.floor(total/ids.length),extra=total%ids.length;
  const randomize=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
- const extraIds=new Set(randomize(ids).slice(0,extra));
- const pool=ids.flatMap(id=>Array(per+(extraIds.has(id)?1:0)).fill(id));
- let best=randomize(pool),bestCost=total;
- for(let j=0;j<80;j++){
-  const candidate=randomize(pool),cost=candidate.reduce((n,id,i)=>n+(i&&candidate[i-1]===id?1:0),0);
-  if(cost<bestCost){best=candidate;bestCost=cost;}
-  if(!bestCost)break;
+ const extras=new Set(randomize(ids).slice(0,extra));
+ const remaining=new Map(ids.map(id=>[id,per+(extras.has(id)?1:0)]));
+ const order=[];
+ while(order.length<total){
+  const last=order.at(-1);
+  let candidates=ids.filter(id=>remaining.get(id)>0&&id!==last);
+  if(!candidates.length)candidates=ids.filter(id=>remaining.get(id)>0);
+  const max=Math.max(...candidates.map(id=>remaining.get(id)));
+  const finalists=randomize(candidates.filter(id=>remaining.get(id)===max));
+  const id=finalists[0];
+  order.push(id);remaining.set(id,remaining.get(id)-1);
  }
- return best;
+ return order;
 }
 export async function mergePdfCopies(pdfMap,order){
  if(!window.PDFLib?.PDFDocument)throw Error('Biblioteca PDF-Lib não carregada.');
