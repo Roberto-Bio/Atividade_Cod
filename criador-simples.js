@@ -1,9 +1,9 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
-import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4.4';
-import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.4';
-import {captureOriginalHeader} from './render-documento.js?v=6.4.6';
+import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4.8';
+import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.8';
+import {captureOriginalHeader} from './render-documento.js?v=6.4.8';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
