@@ -13,10 +13,10 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script type="module" src="app.js?v=5.4"></script>
+ <script type="module" src="app.js?v=5.4.1"></script>
 </head>
 <body>
-<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.2 · nuvem e conta</span><span>PC + Android</span></div></div></header>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.4.1 · banco corrigido</span><span>PC + Android</span></div></div></header>
 <main class="container">
  <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, a câmera lê o QR Code e reconhece as bolinhas ao vivo, sem fotografar nem digitar as alternativas.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
@@ -33,7 +33,8 @@
      <label>Distribuição<select id="distribution"><option value="number">Número determinado de modelos</option><option value="individual">Uma versão por aluno</option></select></label>
     </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica a prova. O aplicativo também lê visualmente as bolinhas marcadas no cartão de 40%, usando a câmera aberta e sem salvar fotografia.</p></div>
     <div class="card"><div class="section-header"><h2>Banco de questões</h2><span class="count" id="questionCount">0 questões</span></div>
-     <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label></div>
+     <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label><label class="btn primary file-btn">Carregar projeto de 20 questões (.json)<input id="importCreateProject" type="file" accept=".json" hidden/></label></div>
+     <p class="help">Para abrir sua atividade completa com gabarito certo, selecione o arquivo JSON privado. A importação DOCX/PDF/TXT substitui o banco anterior e exige conferir as respostas. <b>Nunca publique o JSON privado no GitHub.</b></p>
      <details class="import-text"><summary>Ou cole uma atividade formatada aqui</summary><textarea id="pasteQuestions" rows="5" placeholder="1. Qual é ...?\nA) ...\nB) ...\nC) ...\nD) ..."></textarea><button class="btn secondary" id="parseText">Interpretar questões</button></details>
      <div id="questionList" class="question-list"></div>
     </div>
