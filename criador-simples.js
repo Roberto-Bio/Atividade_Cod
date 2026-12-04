@@ -2,6 +2,7 @@
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
 import {generateCustomTemplate} from './modelo-gabarito.js?v=6.2.1';
+import {preserveOriginalDocxHeader} from './cabecalho-original.js?v=6.3';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -229,7 +230,12 @@ async function process(){
   for(let i=0;i<project.versions.length;i++){
    const version=project.versions[i];
    status('resultStatus',`Gerando provas editáveis e PDFs: ${i+1}/${project.versions.length}...`);
-   zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,await createEditableDocx(project,version,figuresById));
+   const basic=await createEditableDocx(project,version,figuresById);
+   // Preserve o cabeçalho do documento enviado (logotipo, escola, dados e estilos).
+   const output=/\.docx$/i.test(file.name)
+    ? await preserveOriginalDocxHeader(file,basic,version.id)
+    : basic;
+   zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,output);
    // PDF usa texto nativo. Para figuras e layout complexo, conferir o DOCX na impressão.
    zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await createExamPdf(project,version,figuresById));
   }
@@ -240,7 +246,7 @@ async function process(){
   // Modelo óptico padrão para contingência e teste comparativo.
   zip.file('Gabaritos_QR_Reserva/Gabaritos_por_modelo_padrao.pdf',await makeGabaritosPdf(project,project.versions));
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
-  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: texto editável em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: texto da prova; em avaliações com imagens, exporte o DOCX revisado para PDF no Word.\nGabaritos do modelo enviado: devem ser conferidos visualmente e testados com o leitor antes da aplicação.\nGabarito QR reserva: modelo óptico de segurança caso o modelo original não seja compatível.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: preserva o cabeçalho do arquivo original quando ele é DOCX e adiciona MODELO A, B, C... As questões continuam editáveis em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: versão simplificada sem garantia de reproduzir o cabeçalho original. Para impressão fiel, abra o DOCX revisado no Word e use Salvar como PDF.\nGabaritos do modelo enviado: devem ser conferidos visualmente e testados com o leitor antes da aplicação.\nGabarito QR reserva: modelo óptico de segurança caso o modelo original não seja compatível.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
   localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
   const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
