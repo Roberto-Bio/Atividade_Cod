@@ -21,7 +21,7 @@ function paintBanner(image,teacher){
  canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
  const ctx=canvas.getContext('2d');verify(ctx,'Não foi possível editar a imagem do cabeçalho.');
  ctx.drawImage(image,0,0,canvas.width,canvas.height);
- // Campo existente: "EDUCADOR (A): __________" está na 2ª linha da faixa.
+ // Campo existente: "EDUCADOR (A): __________" está na segunda linha da faixa.
  // Coordenadas proporcionais preservam o alinhamento em resoluções diferentes.
  const x=canvas.width*.303,y=canvas.height*.690;
  const available=canvas.width*.325;
@@ -93,7 +93,7 @@ async function paintWordBanner(file,teacher){
    if(!record || !/\.(?:png|jpe?g)$/i.test(path))continue;
    const img=await loadImage(new Blob([await record.async('uint8array')],{type:/\.png$/i.test(path)?'image/png':'image/jpeg'}));
    // Logo e ilustrações normais não são alterados: apenas banner bem horizontal.
-   if(img.naturalWidth<450||img.naturalWidth/img.naturalHeight<4)continue;
+   if(img.naturalWidth<450||img.naturalWidth/img.naturalHeight<4.2||img.naturalWidth/img.naturalHeight>16)continue;
    const updated=paintBanner(img,teacher);
    const data=updated.toDataURL(/\.png$/i.test(path)?'image/png':'image/jpeg',.95);
    zip.file(path,data.split(',')[1],{base64:true});
@@ -112,7 +112,7 @@ async function paintPdfBanner(file,teacher){
  const ctx=patch.getContext('2d');
  ctx.font='600 32px Arial';ctx.textBaseline='alphabetic';ctx.fillStyle='#151515';
  ctx.fillText(teacher,8,39,690);
- const png=await doc.embedPng(patch.toDataURL('image/png').split(','));
+ const png=await doc.embedPng(patch.toDataURL('image/png'));
  const w=page.getWidth(),h=page.getHeight();
  page.drawImage(png,{x:w*.316,y:h*.913,width:w*.29,height:h*.032});
  return {file:asFile(new Blob([await doc.save()],{type:'application/pdf'}),file),done:true};
