@@ -102,6 +102,11 @@ export function drawGabaritoHalf(c,side,project,version,qr){
   c.fillText('Turno: __________',x+710,211);
   c.fillText('Data: ___/___/____',x+1100,211);
   c.fillText('Professor(a):',x+64,256);line(c,x+268,260,x+945,260,'#333',2);
+  if(String(project.teacher||'').trim()){
+    const name=String(project.teacher).trim();
+    c.save();c.font='27px Arial';c.fillStyle='#111';c.textAlign='left';
+    c.fillText(name,x+280,252,655);c.restore();
+  }
   c.fillText('Nota: ______',x+1060,256);
   c.textAlign='center';c.font='bold 35px Arial';c.fillText('INSTRUÇÕES',center,343);
   c.textAlign='left';c.fillStyle='#171717';c.font='34px Arial';
@@ -136,6 +141,9 @@ export function drawGabaritoHalf(c,side,project,version,qr){
   const dx=x+(GABARITO_PAGE.halfWidth-GABARITO_PAGE.cardW)/2;
   c.imageSmoothingEnabled=true;
   c.drawImage(card,dx,GABARITO_PAGE.cardY,GABARITO_PAGE.cardW,GABARITO_PAGE.cardH);
+  // Abaixo da instrução de leitura do QR; fora da área crítica das bolinhas.
+  c.font='19px Arial';c.fillStyle='#444';c.textAlign='center';
+  c.fillText('ProvaQR - System developed by José Roberto Amorim - Copyright © 2026.',center,2016,1390);
   c.restore();
 }
 
