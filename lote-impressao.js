@@ -86,7 +86,7 @@ export async function mergeDocxCopies(docxMap,order,cardPngs=new Map()){
   const uid='rIdCard'+(++number),file='media/ProvaQR_Cartao_'+number+'.png';
   first.file('word/'+file,png,{base64:true});
   added+='<Relationship Id="'+uid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="'+file+'"/>';
-  const cx=6800000,cy=Math.round(cx*2121/1500);
+  const cx=6200000,cy=Math.round(cx*2121/1500);
   const img='<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/></w:pPr>'+
    '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'+
    '<wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+number+'" name="Gabarito QR modelo '+id+'"/>'+
