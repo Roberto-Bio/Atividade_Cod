@@ -1,7 +1,7 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
-import {makeGabaritosPdf} from './gabaritos.js';
-import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.5.2';
+import {makeGabaritosPdf,makeGabaritoDocx,makeGabaritoPdfIndividual} from './gabaritos.js?v=6.6';
+import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.6';
 import {captureOriginalHeader} from './render-documento.js?v=6.4.8';
 
 const $ = (id)=>document.getElementById(id);
@@ -172,6 +172,8 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
  const firstTop=12+headerH+12;
  let page=1,col=0,y=firstTop,top=firstTop;
  const drawHeader=()=>{
+  doc.setDrawColor(80,80,80);doc.setLineWidth(0.25);
+  doc.line(105,page===1?firstTop-5:22,105,bottom);
   if(page===1){
    doc.addImage(originalHeader.data,'PNG',14,10,headerW,headerH,undefined,'FAST');
    doc.setFont('helvetica','bold');doc.setFontSize(11);
@@ -271,9 +273,14 @@ async function process(){
   // Apenas a geometria óptica validada pelo usuário é liberada como gabarito oficial.
   // NÃO gerar outras cópias DOCX desconfiguradas nem layouts alternativos.
   zip.file('GABARITOS_OFICIAIS/Gabaritos_QR_Modelos.pdf',await makeGabaritosPdf(project,project.versions));
+  for(const version of project.versions){
+   status('resultStatus',`Gerando gabarito DOCX/PDF do modelo ${version.id}...`);
+   zip.file(`GABARITOS_OFICIAIS/DOCX/Gabarito_Modelo_${version.id}.docx`,await makeGabaritoDocx(project,version));
+   zip.file(`GABARITOS_OFICIAIS/PDF/Gabarito_Modelo_${version.id}.pdf`,await makeGabaritoPdfIndividual(project,version));
+  }
   if(templateFile)zip.file('MODELO_RECEBIDO_PARA_REFERENCIA/'+templateFile.name,templateFile);
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
-  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - AVALIACAO\n\nPROVAS_DOCX: questoes editaveis, fonte Arial 11 e duas colunas. O cabecalho original e preservado; confira a paginacao antes de imprimir.\nGABARITOS_OFICIAIS/Gabaritos_QR_Modelos.pdf: unico gabarito para impressao e leitura pelo celular; mesmo modelo optico que ja estava correto em Gabaritos_QR_Reserva.\nMODELO_RECEBIDO_PARA_REFERENCIA: arquivo enviado pelo professor (quando fornecido). Nao usar como cartao de correcao.\nprojeto_privado.json: contem as respostas e deve permanecer privado.\n');
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - AVALIACAO\n\nPROVAS_DOCX: questoes editaveis, fonte Arial 11 e duas colunas. O cabecalho original e preservado; confira a paginacao antes de imprimir.\nGABARITOS_OFICIAIS: inclui o consolidado e gabaritos A-D em PDF e DOCX individuais, com a mesma geometria QR. Os DOCX usam pagina fixa para assegurar impressao e leitura optica.\nMODELO_RECEBIDO_PARA_REFERENCIA: arquivo enviado pelo professor (quando fornecido). Nao usar como cartao de correcao.\nprojeto_privado.json: contem as respostas e deve permanecer privado.\n');
   localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
   const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
