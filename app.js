@@ -1,6 +1,7 @@
 import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=5.0';
 import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=5.5';
 import{makeGabaritosPdf}from './gabaritos.js?v=5.4';
+import{normalizeAnswer,applyAnswerKey,countValidAnswers}from './gabarito-auto.js?v=5.5.1';
 import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=5.3';
 import{isCloudConfigured,initializeCloudClient,ensureGradeIds,newGradeId,mergeResults,getCloudRows,sendCloudRows}from './cloud-sync.js?v=5.2';
 const $=id=>document.getElementById(id);
@@ -35,28 +36,52 @@ for(const id of ['examTitle','teacher','qCount','aCount','vCount','shuffleChoice
 function saveExamValue(field){const num=Number($(field).value);if(!Number.isFinite(num)||num<=0||num>100){notify('Informe um valor maior que 0 e de até 100 pontos.');$(field).value=fmtPoint(normalizeExamValue(project)).replace(',','.');return;}project.examValue=num;$('examValue').value=num;$('scanExamValue').value=num;persist();if(entry.version)updateGradePreview();}
 $('examValue').addEventListener('change',()=>saveExamValue('examValue'));
 $('scanExamValue').addEventListener('change',()=>saveExamValue('scanExamValue'));
-function renderQuestions(){const list=$('questionList');$('questionCount').textContent=`${project.questions.length} questões`;list.innerHTML='';for(let i=0;i<project.questions.length;i++){const q=project.questions[i];const elem=document.createElement('div');elem.className='question-editor';elem.innerHTML=`<div class="qe-head"><strong>Questão ${i+1}</strong><button data-remove="${i}">Excluir</button></div><label>Enunciado<textarea data-edit="text" data-i="${i}" rows="2">${escapeHTML(q.text)}</textarea></label><div class="qe-alts">${Array.from({length:project.aCount},(_,j)=>`<label><span>${ALPHABET[j]})</span><input data-edit="option" data-i="${i}" data-j="${j}" value="${escapeHTML(q.options[j]||'')}" placeholder="Alternativa ${ALPHABET[j]}"/></label>`).join('')}</div><div class="qe-correct"><label>Alternativa correta</label><select aria-label="Resposta correta da questão ${i+1}" data-edit="answer" data-i="${i}">${Array.from({length:project.aCount},(_,j)=>`<option value="${j}" ${q.answer===j?'selected':''}>${ALPHABET[j]}</option>`).join('')}</select></div>`;list.append(elem);} }
-$('questionList').addEventListener('input',e=>{const el=e.target;if(!el.dataset.edit)return;const q=project.questions[Number(el.dataset.i)];if(el.dataset.edit==='text')q.text=el.value;else if(el.dataset.edit==='option')q.options[Number(el.dataset.j)]=el.value;else q.answer=Number(el.value);persist();});
-$('questionList').addEventListener('change',e=>{if(e.target.dataset.edit==='answer'){project.questions[+e.target.dataset.i].answer=+e.target.value;persist();}});
+function renderQuestions(){
+ const list=$('questionList');
+ $('questionCount').textContent=`${project.questions.length} questões`;
+ const valid=countValidAnswers(project.questions,project.aCount);
+ const status=$('autoKeyStatus');
+ if(status){
+   status.textContent=project.questions.length
+     ? `Gabarito: ${valid} de ${project.questions.length} respostas definidas. ${valid===project.questions.length?'✓ Pode gerar as versões sem marcar manualmente.':'Para completar automaticamente, selecione seu projeto privado (.json) no botão “Preencher respostas com gabarito privado”.'}`
+     : 'Carregue o projeto privado de 20 questões para preencher as respostas automaticamente.';
+   status.style.color=valid===project.questions.length&&valid>0?'#176b4a':'#885b17';
+ }
+ list.innerHTML='';
+ for(let i=0;i<project.questions.length;i++){
+   const q=project.questions[i];
+   const answer=normalizeAnswer(q.answer,project.aCount);
+   const elem=document.createElement('div');elem.className='question-editor';
+   const label=answer>=0?`✓ Gabarito: ${ALPHABET[answer]} — já definido`:'⚠ Gabarito não identificado';
+   elem.innerHTML=`<div class="qe-head"><strong>Questão ${i+1}</strong><button data-remove="${i}">Excluir</button></div><label>Enunciado<textarea data-edit="text" data-i="${i}" rows="2">${escapeHTML(q.text)}</textarea></label><div class="qe-alts">${Array.from({length:project.aCount},(_,j)=>`<label><span>${ALPHABET[j]})</span><input data-edit="option" data-i="${i}" data-j="${j}" value="${escapeHTML(q.options[j]||'')}" placeholder="Alternativa ${ALPHABET[j]}"/></label>`).join('')}</div><div class="qe-correct"><details ${answer<0?'open':''}><summary>${label} ${answer>=0?'(editar somente se necessário)':''}</summary><label>Alterar a resposta correta<select aria-label="Resposta correta da questão ${i+1}" data-edit="answer" data-i="${i}"><option value="" ${answer<0?'selected':''}>Selecione...</option>${Array.from({length:project.aCount},(_,j)=>`<option value="${j}" ${answer===j?'selected':''}>${ALPHABET[j]}</option>`).join('')}</select></label></details></div>`;
+   list.append(elem);
+ }
+}
+$('questionList').addEventListener('input',e=>{const el=e.target;if(!el.dataset.edit)return;const q=project.questions[Number(el.dataset.i)];if(el.dataset.edit==='text')q.text=el.value;else if(el.dataset.edit==='option'){if(q.options[Number(el.dataset.j)]!==el.value){q.options[Number(el.dataset.j)]=el.value;q.answer=-1;}}else q.answer=normalizeAnswer(el.value,project.aCount);persist();});
+$('questionList').addEventListener('change',e=>{if(e.target.dataset.edit==='answer'){project.questions[+e.target.dataset.i].answer=normalizeAnswer(e.target.value,project.aCount);persist();renderQuestions();}else if(e.target.dataset.edit==='option'){renderQuestions();}});
 $('questionList').addEventListener('click',e=>{const i=e.target.dataset.remove;if(i===undefined)return;if(confirm('Excluir esta questão do banco?')){project.questions.splice(+i,1);persist();renderQuestions()}});
-$('addQuestion').addEventListener('click',()=>{syncSettings();project.questions.push({id:makeId(),text:'',options:Array(project.aCount).fill(''),answer:0});persist();renderQuestions();document.querySelector('.question-editor:last-child textarea')?.focus();});
-$('loadExample').addEventListener('click',handle(async()=>{if(project.questions.length&&!confirm('Substituir seu banco pelo exemplo fictício (6 questões)?'))return;const r=await fetch('./example.json');if(!r.ok)throw Error('Exemplo indisponível');const example=await r.json();project.questions=example.questions;project.title=example.title;project.teacher=example.teacher;project.qCount=example.qCount;project.aCount=example.aCount;project.vCount=example.vCount;project.versions=[];persist();reflect();notify('Exemplo importado. Revise as respostas antes de gerar.');}));
+$('addQuestion').addEventListener('click',()=>{syncSettings();project.questions.push({id:makeId(),text:'',options:Array(project.aCount).fill(''),answer:-1});persist();renderQuestions();document.querySelector('.question-editor:last-child textarea')?.focus();});
+$('loadExample').addEventListener('click',handle(async()=>{if(project.questions.length&&!confirm('Substituir seu banco pelo exemplo fictício (6 questões)?'))return;const r=await fetch('./example.json');if(!r.ok)throw Error('Exemplo indisponível');const example=await r.json();project.questions=example.questions;project.title=example.title;project.teacher=example.teacher;project.qCount=example.qCount;project.aCount=example.aCount;project.vCount=example.vCount;project.versions=[];persist();reflect();notify('Exemplo importado. Não use o exemplo como prova real.');}));
 function replaceQuestionBank(qs){
   if(!Array.isArray(qs)||!qs.length)throw Error('O arquivo não contém questões válidas.');
   if(project.questions.length&&!confirm(`Substituir as ${project.questions.length} questões atuais pelas ${qs.length} do arquivo?\n\nIsso descarta somente as questões e versões atuais, não as notas já corrigidas no Supabase.`))return false;
   // New assessment ID prevents old printed QR cards from being accidentally
   // corrected against a different bank with the same count.
+  const previous=project.questions;
+  // O DOCX/PDF não possui gabarito: NÃO assumir que a letra A é correta.
+  const imported=qs.map(q=>({...q,answer:-1}));
+  const auto=applyAnswerKey(imported,previous,project.aCount);
   project.id=makeId();
-  project.questions=qs;
+  project.questions=auto.questions;
   project.qCount=qs.length;
   project.versions=[];
   persist();reflect();resetQrEntry();
-  notify(`${qs.length} questões importadas. As questões anteriores foram substituídas. Confira as respostas corretas.`);
+  notify(`${qs.length} questões importadas. ${auto.matched} respostas recuperadas automaticamente; ${auto.missing} ainda sem gabarito. Use o JSON privado para completar se necessário.`);
   return true;
 }
 $('parseText').addEventListener('click',()=>{syncSettings();const qs=parseQuestions($('pasteQuestions').value,project.aCount);if(!qs.length){notify('Não foram identificadas questões com alternativas. Use linhas “1. Texto”, “A) ...”, “B) ...”.');return;}replaceQuestionBank(qs)});
 $('uploadQuestions').addEventListener('change',handle(async e=>{const file=e.target.files[0];if(!file)return;let text='';if(/\.txt$/i.test(file.name))text=await file.text();else if(/\.docx$/i.test(file.name)){if(!window.mammoth)throw Error('Leitor de DOCX não carregado');const a=await window.mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});text=a.value;}else if(/\.pdf$/i.test(file.name)){if(!window.pdfjsLib)throw Error('Leitor de PDF não carregado');window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const d=await window.pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;for(let i=1;i<=d.numPages;i++){const page=await d.getPage(i),c=await page.getTextContent();const width=page.view[2]-page.view[0];const items=c.items.filter(x=>x.str?.trim()).map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]}));const right=items.filter(x=>x.x>width*.53).length,left=items.filter(x=>x.x<width*.46).length;const groups=right>12&&left>12?[items.filter(x=>x.x<width*.52),items.filter(x=>x.x>=width*.52)]:[items];for(const group of groups){group.sort((a,b)=>Math.abs(a.y-b.y)>2?b.y-a.y:a.x-b.x);let previous=null;for(const item of group){if(previous!==null&&Math.abs(item.y-previous)>2)text+='\n';else if(previous!==null)text+=' ';text+=item.s;previous=item.y;}text+='\n';}}}const qs=parseQuestions(text,project.aCount);if(!qs.length){$('pasteQuestions').value=text;throw Error('Não encontrei alternativas A), B), C). O texto foi colocado na área de colagem para revisão.');}replaceQuestionBank(qs);e.target.value='';}));
-$('generate').addEventListener('click',handle(async()=>{syncSettings();if($('distribution').value==='individual'&&project.vCount<2)throw Error('Informe a quantidade de versões desejadas.');project.versions=generateVersions(project);persist();renderVersions();setTab('versoes');notify(`Geradas ${project.versions.length} versões. Gabaritos mantidos no projeto privado.`)}));
+$('generate').addEventListener('click',handle(async()=>{syncSettings();const missing=project.questions.filter(q=>normalizeAnswer(q.answer,project.aCount)<0).length;if(missing)throw Error(`Faltam ${missing} respostas corretas. Carregue o projeto privado (.json) para preenchê-las automaticamente; nunca assuma a letra A.`);if($('distribution').value==='individual'&&project.vCount<2)throw Error('Informe a quantidade de versões desejadas.');project.versions=generateVersions(project);persist();renderVersions();setTab('versoes');notify(`Geradas ${project.versions.length} versões. Gabaritos mantidos no projeto privado.`)}));
 function renderVersions(){const list=$('versionList');$('versionsCount').textContent=`${project.versions?.length||0} modelos`;list.innerHTML='';if(!project.versions?.length){list.classList.add('empty');list.textContent='Gere uma avaliação para visualizar suas versões.';return;}list.classList.remove('empty');for(const v of project.versions){const box=document.createElement('div');box.className='version-card';box.innerHTML=`<h3>Modelo ${escapeHTML(v.id)}</h3><small>${v.questions.length} questões · ${ALPHABET[project.aCount-1]} é a última alternativa</small><div class="tools"><button class="btn secondary" data-pdf="${v.id}">PDF 2 colunas</button><button class="btn secondary" data-docx="${v.id}">Word 2 colunas</button><button class="btn secondary" data-gabarito="${v.id}">Gabarito PDF</button></div>`;list.append(box);}const select=$('scanVersion');select.innerHTML=project.versions.map(v=>`<option value="${escapeHTML(v.id)}">Modelo ${escapeHTML(v.id)}</option>`).join('');}
 $('versionList').addEventListener('click',handle(async e=>{const id=e.target.dataset.pdf||e.target.dataset.docx;if(!id)return;const v=project.versions.find(v=>v.id===id),kind=e.target.dataset.pdf?'pdf':'docx';if(!v)throw Error('Versão não encontrada');e.target.disabled=true;notify(`Preparando Modelo ${v.id}...`);try{const blob=kind==='pdf'?await makePdf(project,v):await makeDocx(project,v);downloadBlob(blob,`Prova_${v.id}.${kind}`)}finally{e.target.disabled=false}}));
 $('allPdf').addEventListener('click',handle(async()=>{if(!project.versions?.length)throw Error('Gere as versões antes');notify('Criando PDFs em lote; não feche a página.');const zip=await makeBatch(project,'pdf',(n,total)=>{if(n%5===0||n===total)notify(`PDFs gerados: ${n}/${total}`)});downloadBlob(zip,'ProvaQR_PDFs.zip')}));
@@ -81,8 +106,44 @@ $('versionList').addEventListener('click',handle(async e=>{
 }));
 $('allDocx').addEventListener('click',handle(async()=>{if(!project.versions?.length)throw Error('Gere as versões antes');notify('Criando documentos Word em lote...');const zip=await makeBatch(project,'docx',(n,total)=>{if(n%5===0||n===total)notify(`DOCX gerados: ${n}/${total}`)});downloadBlob(zip,'ProvaQR_Word.zip')}));
 $('saveProject').addEventListener('click',()=>downloadBlob(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'Projeto_Privado_ProvaQR.json'));
-async function importProject(file){const raw=JSON.parse(await file.text());if(!raw?.id||!Array.isArray(raw.questions)||!Array.isArray(raw.versions))throw Error('Arquivo de projeto inválido');project=raw;project.examValue=normalizeExamValue(project);persist();reflect();resetQrEntry();notify(`Projeto ${project.title} carregado. ${project.versions.length} modelos disponíveis.`)}
+async function importProject(file){
+  const raw=JSON.parse(await file.text());
+  if(!raw?.id||!Array.isArray(raw.questions)||!Array.isArray(raw.versions))throw Error('Arquivo de projeto inválido');
+  project=raw;
+  project.examValue=normalizeExamValue(project);
+  project.questions=project.questions.map(q=>({...q,answer:normalizeAnswer(q.answer,project.aCount)}));
+  persist();reflect();resetQrEntry();
+  const valid=countValidAnswers(project.questions,project.aCount);
+  notify(`Projeto carregado: ${project.questions.length} questões, ${valid} respostas preenchidas automaticamente. Não é preciso marcá-las na tela Criar.`);
+}
 for(const id of ['importProject','importPhoneProject','importCreateProject'])$(id).addEventListener('change',handle(async e=>{const file=e.target.files[0];if(file)await importProject(file);e.target.value=''}));
+$('applyPrivateKey').addEventListener('change',handle(async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  try{
+    const raw=JSON.parse(await file.text());
+    if(!Array.isArray(raw.questions)||!raw.questions.length)throw Error('Este arquivo não contém as questões com gabarito. Escolha o Projeto_Privado_ProvaQR (.json).');
+    if(!project.questions.length)throw Error('Importe primeiro as questões ou abra diretamente o projeto privado com 20 questões.');
+    const result=applyAnswerKey(project.questions,raw.questions,project.aCount);
+    if(result.matched===0)throw Error('Não encontrei correspondência segura entre as alternativas deste projeto e o gabarito privado. Abra o JSON completo ou confira se é a mesma avaliação.');
+    // Preserve the previous key if no match rather than invent any answer.
+    const merged=result.questions.map((q,i)=>q.answer<0?{...q,answer:normalizeAnswer(project.questions[i].answer,project.aCount)}:q);
+    const before=countValidAnswers(project.questions,project.aCount);
+    // Correct answers for existing versions are updated only by identical option sets.
+    let synced=0,versionsUnmatched=0;
+    for(const v of project.versions||[]){
+      const ref=applyAnswerKey(v.questions,merged,project.aCount);
+      for(let i=0;i<v.questions.length;i++){
+        if(ref.questions[i].answer>=0){v.questions[i].answer=ref.questions[i].answer;synced++;}
+        else versionsUnmatched++;
+      }
+    }
+    project.questions=merged;
+    persist();reflect();
+    const after=countValidAnswers(project.questions,project.aCount);
+    notify(`Gabarito aplicado automaticamente: ${after}/${project.questions.length} respostas definidas (${Math.max(0,after-before)} novas).${versionsUnmatched?' Confira versões com alternativas não reconhecidas.':''}`);
+  }finally{e.target.value='';}
+}));
 // V4.1: leitura óptica no visor da câmera, sem fotografia manual nem gravação.
 function qrMessage(text){$('qrStatus').textContent=text;}
 function resetQrEntry(){

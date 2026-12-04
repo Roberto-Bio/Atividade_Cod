@@ -13,10 +13,10 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script type="module" src="app.js?v=5.5"></script>
+ <script type="module" src="app.js?v=5.5.1"></script>
 </head>
 <body>
-<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.4.1 · banco corrigido</span><span>PC + Android</span></div></div></header>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.5.1 · gabarito automático</span><span>PC + Android</span></div></div></header>
 <main class="container">
  <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima a avaliação em duas colunas. Os gabaritos com QR Code são gerados à parte, duas vias por folha A4 horizontal. No Android, a câmera lê o QR e as respostas assinaladas.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
@@ -34,7 +34,9 @@
     </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica o modelo no gabarito avulso. O leitor identifica as bolinhas automaticamente, sem salvar fotografia.</p></div>
     <div class="card"><div class="section-header"><h2>Banco de questões</h2><span class="count" id="questionCount">0 questões</span></div>
      <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label><label class="btn primary file-btn">Carregar projeto de 20 questões (.json)<input id="importCreateProject" type="file" accept=".json" hidden/></label></div>
-     <p class="help">Para abrir sua atividade completa com gabarito certo, selecione o arquivo JSON privado. A importação DOCX/PDF/TXT substitui o banco anterior e exige conferir as respostas. <b>Nunca publique o JSON privado no GitHub.</b></p>
+     <p class="help">O projeto privado (.json) já contém as respostas corretas. Ao carregá-lo, o gabarito é preenchido automaticamente. Se importar um DOCX/PDF/TXT, as respostas só são recuperadas quando houver correspondência segura com o gabarito privado. <b>Nunca publique o JSON no GitHub.</b></p>
+     <div class="tools"><label class="btn secondary file-btn">Preencher respostas com gabarito privado (.json)<input id="applyPrivateKey" type="file" accept=".json" hidden/></label></div>
+     <p class="help" id="autoKeyStatus" role="status" aria-live="polite">Carregue o projeto privado para preencher o gabarito automaticamente.</p>
      <details class="import-text"><summary>Ou cole uma atividade formatada aqui</summary><textarea id="pasteQuestions" rows="5" placeholder="1. Qual é ...?\nA) ...\nB) ...\nC) ...\nD) ..."></textarea><button class="btn secondary" id="parseText">Interpretar questões</button></details>
      <div id="questionList" class="question-list"></div>
     </div>
