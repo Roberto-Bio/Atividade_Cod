@@ -51,7 +51,7 @@ function findTargets(xml){
  for(const element of all){
   if(element===firstQuestion)break;
   for(const attr of [...element.attributes||[]]){
-   if(attr.localName==='embed' && attr.namespaceURI==='http://schemas.openxmlformats.org/officeDocument/2006/relationships')refs.push(attr.value);
+   if((attr.localName==='embed'||(attr.localName==='id' && ['imagedata','image'].includes(element.localName))) && attr.namespaceURI==='http://schemas.openxmlformats.org/officeDocument/2006/relationships')refs.push(attr.value);
   }
  }
  return [...new Set(refs)];
