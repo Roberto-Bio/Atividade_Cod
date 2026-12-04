@@ -86,7 +86,8 @@ export async function mergeDocxCopies(docxMap,order,cardPngs=new Map()){
   const uid='rIdCard'+(++number),file='media/ProvaQR_Cartao_'+number+'.png';
   first.file('word/'+file,png,{base64:true});
   added+='<Relationship Id="'+uid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="'+file+'"/>';
-  const cx=6200000,cy=Math.round(cx*2121/1500);
+  // Cartão compacto de 128 mm, proporção óptica original (1068 x 702).
+  const cx=4608000,cy=Math.round(cx*702/1068);
   const img='<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/></w:pPr>'+
    '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'+
    '<wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+number+'" name="Gabarito QR modelo '+id+'"/>'+
@@ -98,7 +99,7 @@ export async function mergeDocxCopies(docxMap,order,cardPngs=new Map()){
   cards.set(id,img);
  }
  const originalParts=parts(original);
- const joined=order.map((id,i)=>(i?breaker:'')+byModel.get(id)+(cards.has(id)?breaker+cards.get(id):'')).join('')+originalParts.section;
+ const joined=order.map((id,i)=>(i?breaker:'')+byModel.get(id)+(cards.has(id)?cards.get(id):'')).join('')+originalParts.section;
  // Rodapé real do Word: repete-se automaticamente em TODAS as páginas, inclusive na folha QR.
  const copyright='ProvaQR - System developed by José Roberto Amorim - Copyright © 2026.';
  const escapeXml=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -111,7 +112,7 @@ export async function mergeDocxCopies(docxMap,order,cardPngs=new Map()){
  added+='<Relationship Id="'+footerId+'" Type="'+R+'/footer" Target="footerProvaQR.xml"/>';
  const sectionWithFooter=originalParts.section.replace(/<w:footerReference\b[^>]*\/>/g,'')
   .replace(/(<w:sectPr\b[^>]*>)/,'$1<w:footerReference w:type="default" r:id="'+footerId+'"/>');
- const finalized=order.map((id,i)=>(i?breaker:'')+byModel.get(id)+(cards.has(id)?breaker+cards.get(id):'')).join('')+sectionWithFooter;
+ const finalized=order.map((id,i)=>(i?breaker:'')+byModel.get(id)+(cards.has(id)?cards.get(id):'')).join('')+sectionWithFooter;
  const result=original.replace(/(<w:body\b[^>]*>)[\s\S]*?(<\/w:body>)/,(_,start,end)=>start+finalized+end);
  if(result===original)throw Error('Falha ao unir provas no Word.');
  first.file('word/document.xml',result);
