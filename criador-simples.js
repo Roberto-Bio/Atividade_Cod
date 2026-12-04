@@ -39,8 +39,10 @@ async function readDocx(file){
  const root=document.createElement('div');root.innerHTML=html.value;
  const images=[];const lines=[];
  // Captura as figuras do Word para serem inseridas como OBJETOS, não páginas rasterizadas.
- for(const block of root.querySelectorAll('p,h1,h2,h3,li,td')){
-  if(block.closest('td') && block.tagName!=='TD')continue;
+ for(const block of root.querySelectorAll('p,h1,h2,h3,li')){
+  // Preserve a ordem dos parágrafos dentro de tabelas de duas colunas.
+  // Evita agregar a célula inteira, o que apagava quebras entre as questões.
+  if(block.closest('li') && block.tagName!=='LI')continue;
   const content=safe(block.textContent).trim();
   if(content)lines.push(content);
   for(const img of block.querySelectorAll('img[src^="data:image/"]')){
