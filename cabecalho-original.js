@@ -54,6 +54,13 @@ function sectionOneColumn(section){
 function modelParagraph(id){
  return '<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="right"/><w:spacing w:before="0" w:after="20"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="106F88"/><w:sz w:val="22"/></w:rPr><w:t>MODELO '+esc(id)+'</w:t></w:r></w:p>';
 }
+function educatorParagraph(teacher){
+ const v=String(teacher||'').trim();
+ if(!v)return '';
+ return '<w:p xmlns:w="'+W+'"><w:pPr><w:spacing w:before="0" w:after="20"/></w:pPr>'+
+  '<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr>'+
+  '<w:t xml:space="preserve">EDUCADOR(A): '+esc(v)+'</w:t></w:r></w:p>';
+}
 function generatedBlocks(generated){
  const doc=parse(generated),body=doc.getElementsByTagNameNS(W,'body')[0];
  check(body,'As questões geradas não contêm um corpo válido.');
@@ -134,7 +141,7 @@ async function transferFigures(src,generated,blocks,model){
  }
  return body.split('###TABLE_SPLIT###');
 }
-export async function preserveOriginalDocxHeader(originalFile,generatedBlob,modelId){
+export async function preserveOriginalDocxHeader(originalFile,generatedBlob,modelId,teacher=''){
  check(window.JSZip,'Biblioteca Word/ZIP indisponível.');
  const source=await JSZip.loadAsync(await originalFile.arrayBuffer());
  const generated=await JSZip.loadAsync(await generatedBlob.arrayBuffer());
@@ -144,7 +151,7 @@ export async function preserveOriginalDocxHeader(originalFile,generatedBlob,mode
  const {header,section}=getSourceHeader(originalXml);
  let questions=generatedBlocks(generatedXml);
  questions=await transferFigures(source,generated,questions,modelId);
- const body=header+modelParagraph(modelId)+questionTable(questions,getTableWidth(section))+sectionOneColumn(section);
+ const body=header+educatorParagraph(teacher)+modelParagraph(modelId)+questionTable(questions,getTableWidth(section))+sectionOneColumn(section);
  source.file('word/document.xml',replaceBody(originalXml,body));
  // Preserve header/footer files, embedded school-logo images, styles, headers and relationships from the uploaded DOCX.
  return source.generateAsync({type:'blob',compression:'DEFLATE'});
@@ -195,7 +202,7 @@ function inlineHeaderXml(rid,ratio,widthEmu=8950000){
  '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>'+
  '</wp:inline></w:drawing></w:r></w:p>';
 }
-export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId){
+export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId,teacher=''){
  check(window.JSZip,'Biblioteca Word/ZIP indisponível.');
  const picture=await headerFromPdf(originalPdf);
  const pic=new Image();
@@ -217,7 +224,7 @@ export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId)
  const cleanSection=sectionOneColumn(sect)
   .replace(/<w:headerReference\b[^>]*\/>/g,'')
   .replace(/<w:footerReference\b[^>]*\/>/g,'');
- const body=inlineHeaderXml(id,ratio,width)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+cleanSection;
+ const body=inlineHeaderXml(id,ratio,width)+educatorParagraph(teacher)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+cleanSection;
  pack.file('word/document.xml',replaceBody(doc,body));
  return pack.generateAsync({type:'blob',compression:'DEFLATE'});
 }
