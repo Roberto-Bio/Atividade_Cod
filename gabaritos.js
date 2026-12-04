@@ -214,6 +214,17 @@ export async function makeGabaritoPdfIndividual(project,version){
 export async function renderCompactOpticalCard(project,version){
  const qr=await loadImage(await qrDataUrl(payload(project,version.id)));
  const card=createCanvas(ANSWER_RECT.w,ANSWER_RECT.h);
- drawReadableCard(card.getContext('2d'),project,version,qr);
+ const ctx=card.getContext('2d');
+ drawReadableCard(ctx,project,version,qr);
+ // O cartão anexo tem 128 mm de largura; o QR padrão de 144 px ficava com
+ // cerca de 17 mm impressos e perdia legibilidade em câmeras mais distantes.
+ // Aumentar SÓ o QR anexo, mantendo as quatro marcas e todas as bolinhas.
+ // O retângulo começa após o marcador superior esquerdo (x=14..54).
+ ctx.fillStyle='#fff';
+ ctx.fillRect(60,1,196,195);
+ const smoothing=ctx.imageSmoothingEnabled;
+ ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(qr,63,5,185,185);
+ ctx.imageSmoothingEnabled=smoothing;
  return card.toDataURL('image/png');
 }
