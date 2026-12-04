@@ -1,10 +1,10 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
-import {makeGabaritosPdf,makeGabaritoDocx,makeGabaritoPdfIndividual} from './gabaritos.js?v=6.6.1';
-import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.6.1';
+import {makeGabaritoPdfIndividual,renderGabaritoSingleCanvas} from './gabaritos.js?v=6.8';
+import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.8';
 import {captureOriginalHeader} from './render-documento.js?v=6.4.8';
-import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.7';
-import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.7';
+import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.8';
+import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.8';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -136,7 +136,7 @@ async function sizeOfDataUrl(src){return await new Promise((resolve)=>{const im=
 export async function createEditableDocx(project,version,figuresById){
  required(window.JSZip,'Biblioteca ZIP/Word indisponível.');
  const zip=new JSZip(),body=[],media=[],rels=[];
- const header=`${p(project.title,true,20)}${p(`Professor(a): ${project.teacher||'________________'}   |   Modelo ${version.id}   |   Valor: ${project.examValue} pontos`,false,15)}${p('Aluno(a): ___________________________________   Turma: __________  Data: ____/____/____',false,25)}`;
+ const header=`${p(project.title,true,20)}${p(`EDUCADOR(A): ${project.teacher||'________________'}   |   Modelo ${version.id}   |   Valor: ${project.examValue} pontos`,false,15)}${p('Aluno(a): ___________________________________   Turma: __________  Data: ____/____/____',false,25)}`;
  for(let i=0;i<version.questions.length;i++){
   const q=version.questions[i];
   body.push(p(`${i+1}. ${q.text}`,true,20,false));
@@ -169,7 +169,7 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
  const jsPDF=window.jspdf?.jsPDF;required(jsPDF,'Biblioteca PDF indisponível.');
  required(originalHeader?.data&&Number.isFinite(originalHeader.ratio),'Não foi possível preservar o cabeçalho original no PDF.');
  const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
- const margin=14,bottom=284,gap=7,colWidth=(210-margin*2-gap)/2;
+ const margin=14,bottom=278,gap=7,colWidth=(210-margin*2-gap)/2;
  const headerW=182,headerH=Math.min(53,Math.max(15,headerW*originalHeader.ratio));
  const firstTop=12+headerH+12;
  let page=1,col=0,y=firstTop,top=firstTop;
@@ -180,6 +180,7 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
    doc.addImage(originalHeader.data,'PNG',14,10,headerW,headerH,undefined,'FAST');
    doc.setFont('helvetica','bold');doc.setFontSize(11);
    doc.text('MODELO '+version.id,196,headerH+15,{align:'right'});
+   if(project.teacher){doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('EDUCADOR(A): '+safe(project.teacher).slice(0,75),14,headerH+15);}
    doc.setDrawColor(180);doc.line(14,firstTop-4,196,firstTop-4);
   }else{
    doc.setFont('helvetica','bold');doc.setFontSize(10);
@@ -221,6 +222,11 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
    y+=opt.length*4.15+1;
   }
   y+=4;
+ }
+ const copyright='ProvaQR - System developed by José Roberto Amorim - Copyright © 2026.';
+ for(let n=1;n<=doc.getNumberOfPages();n++){
+  doc.setPage(n);doc.setFont('helvetica','normal');doc.setFontSize(7);
+  doc.setTextColor(75,75,75);doc.text(copyright,105,292,{align:'center'});
  }
  return doc.output('blob');
 }
@@ -266,16 +272,22 @@ async function process(){
    status('resultStatus',`Gerando os quatro modelos: ${i+1}/${project.versions.length}...`);
    const basic=await createEditableDocx(project,version,figuresById);
    const output=/\.docx$/i.test(file.name)
-    ? await preserveOriginalDocxHeader(file,basic,version.id)
-    : await preservePdfHeaderAsDocx(file,basic,version.id);
+    ? await preserveOriginalDocxHeader(file,basic,version.id,project.teacher)
+    : await preservePdfHeaderAsDocx(file,basic,version.id,project.teacher);
    examDocx.set(version.id,output);
    examPdf.set(version.id,await createExamPdf(project,version,figuresById,originalHeader));
   }
   const order=balancedPrintOrder(project.versions,totalCopies);
   const distribution=project.versions.map(v=>v.id+': '+order.filter(id=>id===v.id).length).join(' · ');
   status('resultStatus',`Montando as ${totalCopies} atividades em ordem misturada...`);
-  const allExamDocx=await mergeDocxCopies(examDocx,order);
-  const allExamPdf=await mergePdfCopies(examPdf,order);
+  const extraCards=new Map(),extraCardPdf=new Map();
+  for(const version of project.versions){
+   const canvas=await renderGabaritoSingleCanvas(project,version);
+   extraCards.set(version.id,canvas.toDataURL('image/png').split(',')[1]);
+   extraCardPdf.set(version.id,await makeGabaritoPdfIndividual(project,version));
+  }
+  const allExamDocx=await mergeDocxCopies(examDocx,order,extraCards);
+  const allExamPdf=await mergePdfCopies(examPdf,order,extraCardPdf);
   zip.file('01_ATIVIDADES/Atividades_Turma_'+totalCopies+'.docx',allExamDocx);
   zip.file('01_ATIVIDADES/Atividades_Turma_'+totalCopies+'.pdf',allExamPdf);
   status('resultStatus','Gerando gabaritos na MESMA ordem das atividades...');
