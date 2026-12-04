@@ -228,7 +228,8 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
  const cardW=128,cardH=cardW*702/1068;
  const roomStart=y+7;
  const canFit=col===0 && roomStart+cardH<=bottom-4;
- if(!canFit){doc.addPage();page++;top=24;y=top;drawHeader();}
+ if(!canFit){doc.addPage();page++;top=24;y=top;}
+ // A página exclusiva do cartão não recebe a linha vertical das questões.
  doc.addImage(card,'PNG',41,canFit?roomStart:30,cardW,cardH,undefined,'FAST');
  const copyright='ProvaQR - System developed by José Roberto Amorim - Copyright © 2026.';
  for(let n=1;n<=doc.getNumberOfPages();n++){
