@@ -283,6 +283,9 @@ async function process(){
   const extraCards=new Map(),extraCardPdf=new Map();
   for(const version of project.versions){
    const canvas=await renderGabaritoSingleCanvas(project,version);
+   // Ao anexar ao Word, o copyright vem do rodapé real da página, evitando duplicação.
+   const gctx=canvas.getContext('2d');
+   gctx.fillStyle='#fff';gctx.fillRect(0,1980,canvas.width,105);
    extraCards.set(version.id,canvas.toDataURL('image/png').split(',')[1]);
    extraCardPdf.set(version.id,await makeGabaritoPdfIndividual(project,version));
   }
