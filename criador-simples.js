@@ -1,9 +1,9 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
-import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4';
-import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.2';
-import {docxAsPdf} from './render-documento.js?v=6.4';
+import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4.4';
+import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.4';
+import {docxAsPdf} from './render-documento.js?v=6.4.4';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -238,7 +238,7 @@ async function process(){
     : await preservePdfHeaderAsDocx(file,basic,version.id);
    zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,output);
    // PDF da mesma paginação do DOCX, preservando o cabeçalho do modelo original.
-   zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await docxAsPdf(output));
+   zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await docxAsPdf(output,version.questions[0]?.text));
   }
   status('resultStatus','Gerando gabaritos QR compatíveis com o leitor óptico...');
   // Gabarito do professor, com layout enviado e QR distinto por versão.
