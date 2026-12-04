@@ -13,7 +13,7 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script type="module" src="app.js?v=5.3"></script>
+ <script type="module" src="app.js?v=5.4"></script>
 </head>
 <body>
 <header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.2 · nuvem e conta</span><span>PC + Android</span></div></div></header>
@@ -42,8 +42,8 @@
    <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os arquivos PDF ou Word e imprima a atividade completa.</li><li>O aluno assinala as bolinhas nos <b>40% inferiores da última página da própria prova</b>.</li><li>Importe o projeto privado no Android e enquadre somente o cartão inferior: QR Code e bolinhas serão lidos juntos.</li></ol><div class="note"><b>Sem folha avulsa.</b><p>O cartão ocupa 40% da última folha A4. O sistema lê o visor da câmera, sem fotografar nem gravar; as bolinhas são identificadas automaticamente e as dúvidas podem ser conferidas.</p></div></aside>
   </div>
  </section>
- <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada modelo tem QR Code e quatro marcadores de alinhamento dentro do cartão de respostas (40% inferiores da última página). Reimprima os modelos nesta versão.</p></div><span class="pill" id="versionsCount">0 versões</span></div>
- <div class="tools"><button class="btn secondary" id="saveProject">Baixar projeto privado (.json)</button><label class="btn secondary file-btn">Abrir projeto<input type="file" id="importProject" accept=".json" hidden/></label><button class="btn secondary" id="allPdf">PDFs em lote (.zip)</button><button class="btn secondary" id="allDocx">DOCX em lote (.zip)</button></div><div class="note small"><b>Privacidade:</b> o arquivo de projeto contém o gabarito; guarde-o somente com você. Não publique esse JSON no GitHub.</div><div id="versionList" class="version-list empty">Gere uma avaliação para visualizar suas versões.</div></div></section>
+ <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada modelo mantém seu QR Code e suas quatro marcas de leitura. Baixe também os gabaritos avulsos, dois por folha A4 horizontal, seguindo o modelo da escola.</p></div><span class="pill" id="versionsCount">0 versões</span></div>
+ <div class="tools"><button class="btn secondary" id="saveProject">Baixar projeto privado (.json)</button><label class="btn secondary file-btn">Abrir projeto<input type="file" id="importProject" accept=".json" hidden/></label><button class="btn secondary" id="allPdf">PDFs em lote (.zip)</button><button class="btn secondary" id="allDocx">DOCX em lote (.zip)</button><button class="btn primary" id="allGabaritos" type="button">Gabaritos (2 por A4 horizontal) — PDF</button></div><div class="note small"><b>Privacidade:</b> o arquivo de projeto contém o gabarito; guarde-o somente com você. Não publique esse JSON no GitHub.</div><div id="versionList" class="version-list empty">Gere uma avaliação para visualizar suas versões.</div></div></section>
  <section id="corrigir" class="panel">
    <div class="layout-main">
      <div>
