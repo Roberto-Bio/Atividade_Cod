@@ -129,3 +129,77 @@ export async function preserveOriginalDocxHeader(originalFile,generatedBlob,mode
  // Preserve header/footer files, embedded school-logo images, styles, headers and relationships from the uploaded DOCX.
  return source.generateAsync({type:'blob',compression:'DEFLATE'});
 }
+
+
+/**
+ * Quando a atividade original é PDF, captura SOMENTE a faixa do cabeçalho,
+ * anterior à questão 01, e a insere como imagem no corpo de um DOCX
+ * editável de uma coluna contendo tabela de questões em duas colunas.
+ */
+async function headerFromPdf(file){
+ check(window.pdfjsLib,'A biblioteca de leitura PDF não está disponível.');
+ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+ const page=await doc.getPage(1);
+ const content=await page.getTextContent();
+ const width=page.view[2]-page.view[0],height=page.view[3]-page.view[1];
+ let firstY=Infinity;
+ for(const item of content.items){
+  const t=String(item.str||'').trim();
+  if(/^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-]\s*\S/i.test(t)){
+   const y=height-(item.transform?.[5]||0);
+   if(y>height*.09 && y<firstY)firstY=y;
+  }
+ }
+ const cut=Math.min(height*.32,Number.isFinite(firstY)?Math.max(height*.12,firstY-12):height*.22);
+ const viewport=page.getViewport({scale:2.2});
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.round(viewport.width);
+ canvas.height=Math.max(80,Math.round(cut*2.2));
+ const tmp=document.createElement('canvas');tmp.width=Math.round(viewport.width);tmp.height=Math.round(viewport.height);
+ await page.render({canvasContext:tmp.getContext('2d'),viewport}).promise;
+ canvas.getContext('2d').drawImage(tmp,0,0,canvas.width,canvas.height,0,0,canvas.width,canvas.height);
+ return canvas.toDataURL('image/png');
+}
+function inlineHeaderXml(rid,ratio,widthEmu=8950000){
+ const h=Math.max(600000,Math.round(widthEmu*ratio));
+ return '<w:p xmlns:w="'+W+'"><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:drawing>'+
+ '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">'+
+ '<wp:extent cx="'+widthEmu+'" cy="'+h+'"/><wp:docPr id="93501" name="Cabeçalho da atividade original"/>'+
+ '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'+
+ '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'+
+ '<pic:nvPicPr><pic:cNvPr id="93501" name="cabecalho-original.png"/><pic:cNvPicPr/></pic:nvPicPr>'+
+ '<pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+rid+'"/>'+
+ '<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>'+
+ '<a:xfrm><a:off x="0" y="0"/><a:ext cx="'+widthEmu+'" cy="'+h+'"/></a:xfrm>'+
+ '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>'+
+ '</wp:inline></w:drawing></w:r></w:p>';
+}
+export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId){
+ check(window.JSZip,'Biblioteca Word/ZIP indisponível.');
+ const picture=await headerFromPdf(originalPdf);
+ const pic=new Image();
+ await new Promise((resolve,reject)=>{pic.onload=resolve;pic.onerror=reject;pic.src=picture;});
+ const pack=await JSZip.loadAsync(await generatedBlob.arrayBuffer());
+ const doc=await pack.file('word/document.xml').async('string');
+ const sect=getSourceHeaderFromGenerated(doc);
+ let blocks=generatedBlocks(doc);
+ // All relationships from the generated Word are retained; question figures remain valid.
+ let rels=await pack.file('word/_rels/document.xml.rels')?.async('string')||'';
+ check(rels.includes('</Relationships>'),'As relações do Word estão inválidas.');
+ const id='rIdPQRSourcePdfHeader';
+ rels=rels.replace('</Relationships>',
+  '<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/cabecalho-pdf-original.png"/></Relationships>');
+ pack.file('word/_rels/document.xml.rels',rels);
+ pack.file('word/media/cabecalho-pdf-original.png',picture.split(',')[1],{base64:true});
+ const width=8950000, ratio=pic.naturalHeight/pic.naturalWidth;
+ const body=inlineHeaderXml(id,ratio,width)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+sectionOneColumn(sect);
+ pack.file('word/document.xml',replaceBody(doc,body));
+ return pack.generateAsync({type:'blob',compression:'DEFLATE'});
+}
+function getSourceHeaderFromGenerated(xml){
+ const parsed=parse(xml),body=parsed.getElementsByTagNameNS(W,'body')[0];
+ const nodes=[...body.childNodes].filter(x=>x.nodeType===1),sect=[...nodes].reverse().find(x=>name(x)==='sectPr');
+ return sect?serializerSafe(sect):'<w:sectPr xmlns:w="'+W+'"><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>';
+}
+function serializerSafe(node){return new XMLSerializer().serializeToString(node);}
