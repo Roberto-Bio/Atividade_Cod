@@ -181,7 +181,7 @@ export async function makeGabaritoDocx(project,version){
  const canvas=await renderGabaritoSingleCanvas(project,version);
  const zip=new JSZip(),png=canvas.toDataURL('image/png').split(',')[1];
  // A imagem ocupa a área útil do A4, com margem de segurança de 3 mm.
- const emuW=734*13000,emuH=Math.round(emuW*canvas.height/canvas.width);
+ const emuW=7340000,emuH=Math.round(emuW*canvas.height/canvas.width);
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
  zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rOffice" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
  zip.file('word/_rels/document.xml.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rGabarito" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/gabarito.png"/></Relationships>');
