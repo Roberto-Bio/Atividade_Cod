@@ -153,7 +153,7 @@ async function headerFromPdf(file){
  let firstY=Infinity;
  for(const item of content.items){
   const t=String(item.str||'').trim();
-  if(/^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-]\s*\S/i.test(t)){
+  if(/^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-](?:\s|$)/i.test(t)){
    const y=height-(item.transform?.[5]||0);
    if(y>height*.09 && y<firstY)firstY=y;
   }
