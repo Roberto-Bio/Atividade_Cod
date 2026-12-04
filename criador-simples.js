@@ -1,7 +1,7 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
-import {generateCustomTemplate} from './modelo-gabarito.js?v=6.2';
+import {generateCustomTemplate} from './modelo-gabarito.js?v=6.2.1';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -65,18 +65,48 @@ async function readInput(file){
 export function parseQuestionBank(raw,count,images=[]){
  const lines=safe(raw).replace(/\r/g,'').replace(/\u00a0/g,' ').split('\n').map(s=>s.trim()).filter(Boolean);
  const questions=[];let current=null,option=-1;
+ // Multiple alternatives can occur in one Word paragraph, e.g. "A) ... B) ...".
+ // Only treat uppercase A-H as inline labels to avoid splitting "a) ... b) ..." within a response.
+ const marker=/(?:^|\s)([A-H])\s*[).:-]\s*/g;
  for(const line of lines){
-  let m=line.match(/^(?:QUEST[AÃ]O\s*)?(\d{1,3})\s*[.)\-:]\s*(.*)$/i);
-  if(m){current={id:makeId(),number:Number(m[1]),text:m[2],options:Array(count).fill(''),answer:-1,figures:[]};questions.push(current);option=-1;continue;}
-  const img=line.match(/^\[\[PROVAQR_IMAGEM_(\d+)\]\]$/);
-  if(img){if(current&&images[+img[1]])current.figures.push(images[+img[1]]);continue;}
-  m=line.match(/^([A-Ha-h])\s*[)\.\-:]\s*(.*)$/);
-  if(m&&current){const ix=m[1].toUpperCase().charCodeAt(0)-65;if(ix<count){option=ix;current.options[ix]=m[2];}continue;}
-  if(current){if(option>=0)current.options[option]+=(current.options[option]?' ':'')+line;
-   else current.text+=(current.text?' ':'')+line;}
+  let rest=line;
+  const m=rest.match(/^(?:QUEST[AÃ]O\s*)?(\d{1,3})\s*[.)\-:]\s*(.*)$/i);
+  if(m){
+   const number=Number(m[1]);
+   if(number>200){current=null;continue;}
+   current={id:makeId(),number,text:'',options:Array(count).fill(''),answer:-1,figures:[]};
+   questions.push(current);option=-1;rest=m[2];
+  }
+  if(!current)continue;
+  const img=rest.match(/^\[\[PROVAQR_IMAGEM_(\d+)\]\]$/);
+  if(img){if(images[+img[1]])current.figures.push(images[+img[1]]);continue;}
+  if(rest==='[[PROVAQR_CELULA_FIM]]'){current=null;option=-1;continue;}
+  const marks=[...rest.matchAll(marker)].filter(x=>ALPHABET.indexOf(x[1])<count);
+  if(!marks.length){
+   if(option>=0)current.options[option]+=(current.options[option]?' ':'')+rest;
+   else current.text+=(current.text?' ':'')+rest;
+   continue;
+  }
+  const before=rest.slice(0,marks[0].index).trim();
+  if(before){
+   if(option>=0)current.options[option]+=(current.options[option]?' ':'')+before;
+   else current.text+=(current.text?' ':'')+before;
+  }
+  for(let i=0;i<marks.length;i++){
+   option=ALPHABET.indexOf(marks[i][1]);
+   const end=i+1<marks.length?marks[i+1].index:rest.length;
+   const content=rest.slice(marks[i].index+marks[i][0].length,end).trim();
+   current.options[option]+=(current.options[option]&&content?' ':'')+content;
+  }
  }
- const valid=questions.filter(q=>q.text && q.options.every(s=>s.trim()));
- return {questions:valid,detected:questions.length,rejected:questions.length-valid.length};
+ // DOCX with two-column tables may expose questions in visual table order (1, 4, 2, 5...).
+ // Restore numeric order BEFORE associating answer-key indices or shuffling versions.
+ questions.sort((a,b)=>a.number-b.number);
+ const unique=[];const seen=new Set();const duplicates=[];
+ for(const q of questions){if(seen.has(q.number))duplicates.push(q.number);else{unique.push(q);seen.add(q.number);}}
+ const invalid=unique.filter(q=>!q.text.trim()||q.options.some(s=>!s.trim()));
+ return {questions:unique.filter(q=>!invalid.includes(q)),detected:questions.length,rejected:invalid.length+duplicates.length,
+   incomplete:invalid.map(q=>({number:q.number,empty:q.options.map((t,i)=>t.trim()?null:ALPHABET[i]).filter(Boolean)})),duplicates};
 }
 // Interpreta formatos 1-A, 1. A, 1: A, "01 A" ou sequências "A C D B".
 export function parseAnswerKey(raw,n,options){
@@ -175,7 +205,12 @@ async function process(){
   status('importStatus','Lendo a atividade e localizando as questões...');
   const document=await readInput(file);
   const parsed=parseQuestionBank(document.text,aCount,document.images);
-  required(parsed.questions.length>=qCount,`Foram encontradas apenas ${parsed.questions.length} questões completas de ${parsed.detected} detectadas. Revise o arquivo e as alternativas.`);
+  const errors=[...(parsed.incomplete||[]).map(x=>`Questão ${x.number}: faltam ${x.empty.join(', ')||'enunciado'}`),...(parsed.duplicates||[]).map(n=>`Questão ${n} repetida`)];
+  required(parsed.questions.length>=qCount,
+   `O ProvaQR encontrou ${parsed.detected} questões, mas conseguiu ler ${parsed.questions.length} completas. ${errors.join(' · ')}. Não são criadas questões de demonstração.`);
+  const numbering=parsed.questions.slice(0,qCount).map(q=>q.number);
+  required(numbering.every((n,i)=>n===i+1),
+   `A numeração não é contínua de 1 a ${qCount}. Questões reconhecidas: ${numbering.join(', ')}. Confira os números no arquivo.`);
   const sourceKeyFile=$('answerFile').files[0];
   required(sourceKeyFile,'Envie o gabarito respondido com todas as alternativas corretas.');
   const templateFile=$('templateFile').files[0];
