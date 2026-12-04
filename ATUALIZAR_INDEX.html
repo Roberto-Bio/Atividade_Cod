@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Atualizador da página inicial — ProvaQR v6.1</title>
+<style>body{font:16px/1.55 system-ui,Arial,sans-serif;color:#1d3444;background:#f3f7fa;margin:0}main{max-width:760px;background:#fff;margin:40px auto;padding:32px;border-radius:18px;box-shadow:0 2px 15px #142d3e1f}h1{font-size:26px;line-height:1.3}input{display:block;padding:14px;border:1px solid #aebbc7;border-radius:7px;width:100%;box-sizing:border-box;margin:10px 0 18px}button{border:0;border-radius:9px;background:#087b91;color:#fff;padding:13px 18px;font-weight:700;cursor:pointer;font-size:15px}button:disabled{opacity:.5;cursor:default}#status{margin-top:20px;background:#f0f5f7;border-radius:8px;padding:12px;white-space:pre-wrap}.warn{color:#9d2b1e}code{background:#edf1f4;padding:2px 5px;border-radius:4px}a{color:#087b91}</style></head><body><main><h1>ProvaQR v6.1 — Integrar à página inicial</h1><p>Esta ferramenta modifica <strong>somente o arquivo <code>index.html</code></strong> do seu ProvaQR. Ela acrescenta o botão <strong>Criar por arquivo</strong> e atualiza a etiqueta visual do criador. O sistema de leitura de QR, login e resultados continua intacto.</p><p><strong>1.</strong> Baixe do GitHub o arquivo <code>index.html</code> que está atualmente no seu repositório e selecione-o abaixo.</p><label><strong>Selecione o seu index.html atual</strong><input id="oldIndex" type="file" accept=".html,text/html"></label><button id="patch" disabled>Gerar novo index.html</button><div id="status" aria-live="polite">Aguardando seleção do arquivo.</div><p><strong>2.</strong> No GitHub, substitua o <code>index.html</code> pelo arquivo gerado, e envie junto estes três arquivos do pacote: <code>criador-simples.html</code>, <code>criador-simples.js</code> e <code>v6-home.js</code>.</p><p><strong>3.</strong> Abra <a href="https://roberto-bio.github.io/Atividade_Cod/index.html?v=6.1">seu ProvaQR com o parâmetro v6.1</a>, após a publicação do GitHub Pages.</p><p style="font-size:13px">Não use este atualizador para importar questões. Ele serve exclusivamente para integrar a nova tela ao index existente. O novo criador ainda depende dos arquivos <code>core.js</code> e <code>gabaritos.js</code> do seu repositório atual.</p></main>
+<script>
+const field=document.getElementById('oldIndex'),button=document.getElementById('patch'),status=document.getElementById('status');
+field.addEventListener('change',()=>{button.disabled=!field.files.length;status.textContent=field.files[0]?`Selecionado: ${field.files[0].name}`:'Aguardando seleção do arquivo.';});
+button.addEventListener('click',async()=>{
+ try{
+   const f=field.files[0];if(!f || f.name.toLowerCase()!=='index.html') throw Error('Escolha o index.html original, sem renomear.');
+   let original=await f.text();
+   if(!/<html\b/i.test(original)||!/<\/body>/i.test(original)||!/id\s*=\s*["']criar["']/i.test(original)) throw Error('O arquivo selecionado não parece ser o index.html do ProvaQR.');
+   const hook='<script defer src="v6-home.js?v=6.1"><\/script>';
+   // Idempotente: substitui a inclusão antiga, sem duplicação de scripts.
+   original=original.replace(/\s*<script\s+defer\s+src=["']v6-home\.js\?v=[^"']+["']>\s*<\/script>/gi,'');
+   const updated=original.replace(/<\/body>/i, hook + '\n</body>');
+   if(updated===original||!updated.includes('v6-home.js?v=6.1'))throw Error('Não foi possível atualizar a página.');
+   const blob=new Blob([updated],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='index.html';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+   status.textContent='index.html atualizado e baixado. Agora faça upload do index.html e dos 3 arquivos do pacote na RAIZ do repositório. Não envie ATUALIZAR_INDEX.html para o site.';
+ }catch(err){status.textContent='Erro: '+err.message;status.classList.add('warn');}
+});
+</script></body></html>

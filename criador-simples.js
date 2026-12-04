@@ -137,11 +137,11 @@ export async function createExamPdf(project,version,figuresById=new Map()){
  header();
  const move=(lines)=>{const needed=lines*4.15+3;if(y+needed>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}};
  for(let i=0;i<version.questions.length;i++){
-  const q=version.questions[i],x=margin+col*(colWidth+gap);
+  const q=version.questions[i];
   doc.setFont('helvetica','bold');doc.setFontSize(9);
   const lines=doc.splitTextToSize(`${i+1}. ${q.text}`,colWidth-2);
   move(lines.length+q.options.length*2+2);
-  doc.text(lines,x,y);y+=lines.length*4.15+2;
+  doc.text(lines,margin+col*(colWidth+gap),y);y+=lines.length*4.15+2;
   for(const figure of figuresById.get(q.questionId)||[]){
    if(!/^data:image\/(?:png|jpe?g);base64,/i.test(figure))continue;
    const dims=await sizeOfDataUrl(figure);
