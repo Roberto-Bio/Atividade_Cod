@@ -1,6 +1,7 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
+import {generateCustomTemplate} from './modelo-gabarito.js?v=6.2';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -162,7 +163,7 @@ export async function createExamPdf(project,version,figuresById=new Map()){
 async function process(){
  const button=$('process');button.disabled=true;zipReady=null;$('downloadAgain').disabled=true;
  try{
-  required(window.JSZip&&window.jspdf?.jsPDF&&window.QRCode,'Uma ou mais bibliotecas não carregaram. Confirme sua conexão com a internet.');
+  required(window.JSZip&&window.jspdf?.jsPDF&&window.QRCode&&window.PDFLib,'Uma ou mais bibliotecas não carregaram. Confirme sua conexão com a internet.');
   const file=$('examFile').files[0],qCount=Number($('qCount').value),aCount=Number($('aCount').value),vCount=Number($('vCount').value),examValue=Number($('examValue').value);
   required(file,'Selecione o DOCX ou PDF da avaliação.');
   required(Number.isInteger(qCount)&&qCount>=1&&qCount<=40,'Questões por prova: 1 a 40.');
@@ -174,9 +175,11 @@ async function process(){
   const parsed=parseQuestionBank(document.text,aCount,document.images);
   required(parsed.questions.length>=qCount,`Foram encontradas apenas ${parsed.questions.length} questões completas de ${parsed.detected} detectadas. Revise o arquivo e as alternativas.`);
   const sourceKeyFile=$('answerFile').files[0];
-  let answerText=$('keyText').value.trim();
-  if(sourceKeyFile){const key=await readInput(sourceKeyFile);answerText+='\n'+key.text;}
-  const answerIndices=parseAnswerKey(answerText,parsed.questions.length,aCount);
+  required(sourceKeyFile,'Envie o gabarito respondido com todas as alternativas corretas.');
+  const templateFile=$('templateFile').files[0];
+  required(templateFile,'Envie também o modelo de gabarito em branco, em DOCX ou PDF.');
+  const key=await readInput(sourceKeyFile);
+  const answerIndices=parseAnswerKey(key.text,parsed.questions.length,aCount);
   parsed.questions.forEach((q,i)=>q.answer=answerIndices[i]);
   const figuresById=new Map(parsed.questions.map(q=>[q.id,q.figures]));
   const questions=parsed.questions.map(({figures,number,...q})=>q);
@@ -184,7 +187,7 @@ async function process(){
   project.versions=generateVersions(project);
   importState={project,figuresById};
   $('preview').hidden=false;$('preview').textContent=questions.slice(0,3).map((q,i)=>`${i+1}. ${q.text}\n${q.options.map((x,j)=>`${ALPHABET[j]}) ${x}`).join('\n')}\nResposta: ${ALPHABET[q.answer]}`).join('\n\n')+'\n\n(Prévia das três primeiras questões; confira o arquivo gerado.)';
-  status('importStatus',`${parsed.questions.length} questões reconhecidas (${parsed.rejected} descartadas por estarem incompletas). Gabarito importado e validado.`, 'ok');
+  status('importStatus',`${parsed.questions.length} questões reconhecidas (${parsed.rejected} incompletas). Respostas lidas do gabarito respondido; modelo em branco carregado para receber QR Code.`, 'ok');
   const zip=new JSZip();
   for(let i=0;i<project.versions.length;i++){
    const version=project.versions[i];
@@ -194,9 +197,13 @@ async function process(){
    zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await createExamPdf(project,version,figuresById));
   }
   status('resultStatus','Gerando gabaritos QR compatíveis com o leitor óptico...');
-  zip.file('Gabaritos_QR/Gabaritos_por_modelo.pdf',await makeGabaritosPdf(project,project.versions));
+  // Gabarito do professor, com layout enviado e QR distinto por versão.
+  const custom=await generateCustomTemplate(templateFile,project,project.versions,(current,total)=>status('resultStatus',`Aplicando QR ao modelo enviado: ${current}/${total}...`));
+  for(const result of custom)zip.file('Gabaritos_Modelo_Enviado/'+result.name,result.blob);
+  // Modelo óptico padrão para contingência e teste comparativo.
+  zip.file('Gabaritos_QR_Reserva/Gabaritos_por_modelo_padrao.pdf',await makeGabaritosPdf(project,project.versions));
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
-  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: texto editável em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: texto da prova; em avaliações com imagens, exporte o DOCX revisado para PDF no Word.\nGabaritos QR: leia com o corretor original do ProvaQR.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: texto editável em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: texto da prova; em avaliações com imagens, exporte o DOCX revisado para PDF no Word.\nGabaritos do modelo enviado: devem ser conferidos visualmente e testados com o leitor antes da aplicação.\nGabarito QR reserva: modelo óptico de segurança caso o modelo original não seja compatível.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
   localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
   const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
