@@ -221,10 +221,12 @@ export async function renderCompactOpticalCard(project,version){
  // Aumentar SÓ o QR anexo, mantendo as quatro marcas e todas as bolinhas.
  // O retângulo começa após o marcador superior esquerdo (x=14..54).
  ctx.fillStyle='#fff';
- ctx.fillRect(60,1,196,195);
+ ctx.fillRect(63,5,198,196);
  const smoothing=ctx.imageSmoothingEnabled;
  ctx.imageSmoothingEnabled=false;
- ctx.drawImage(qr,63,5,185,185);
+ // 176 pixels = ~21 mm no cartão impresso de 128 mm: espaço em branco
+ // suficiente entre QR, bordas e quadrado de registro superior esquerdo.
+ ctx.drawImage(qr,78,14,176,176);
  ctx.imageSmoothingEnabled=smoothing;
  return card.toDataURL('image/png');
 }
