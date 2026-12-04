@@ -191,3 +191,13 @@ export async function makeGabaritoDocx(project,version){
  zip.file('word/media/gabarito.png',png,{base64:true});
  return zip.generateAsync({type:'blob',compression:'DEFLATE'});
 }
+
+/** PDF individual A4 retrato, sem deformar o cartão do leitor. */
+export async function makeGabaritoPdfIndividual(project,version){
+ const Pdf=window.jspdf?.jsPDF;
+ if(!Pdf)throw Error('Biblioteca PDF indisponível.');
+ const canvas=await renderGabaritoSingleCanvas(project,version);
+ const pdf=new Pdf({unit:'mm',format:'a4',orientation:'portrait',compress:true});
+ pdf.addImage(canvas.toDataURL('image/png'),'PNG',0,0,210,297,undefined,'FAST');
+ return pdf.output('blob');
+}
