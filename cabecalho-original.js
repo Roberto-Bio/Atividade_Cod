@@ -66,7 +66,14 @@ function generatedBlocks(generated){
  }
  check(blocks.length,'Não foram encontradas questões editáveis na prova gerada.');
  check(blocks.every((b,i)=>b.num===i+1),'A numeração das questões geradas não está na sequência correta.');
- return blocks.map(b=>b.parts.join(''));
+ // Prevent inherited keepNext/keepLines from moving the entire first row to page 2.
+ // The two-column table is allowed to flow naturally across the first page.
+ return blocks.map(b=>b.parts.join('')
+  .replace(/<w:keepNext\b[^>]*\/>/g,'')
+  .replace(/<w:keepLines\b[^>]*\/>/g,'')
+  .replace(/<w:pageBreakBefore\b[^>]*\/>/g,'')
+  .replace(/<w:br\b[^>]*w:type="page"[^>]*\/>/g,'')
+ );
 }
 function questionTable(blocks,wide=10100){
  const gap=280, col=Math.floor((wide-gap)/2);
