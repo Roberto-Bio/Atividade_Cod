@@ -61,7 +61,7 @@ export async function docxAsPdf(wordBlob,expectedFirstQuestion=''){
 
 
 /** Captura somente o cabeçalho da atividade enviada para o PDF de contingência. */
-export async function captureOriginalHeader(file) {
+export async function captureOriginalHeader(file,teacher='') {
  if(/\.pdf$/i.test(file.name)){
   assert(window.pdfjsLib,'Biblioteca PDF não carregada.');
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -82,6 +82,21 @@ export async function captureOriginalHeader(file) {
   await page.render({canvasContext:full.getContext('2d'),viewport}).promise;
   const output=document.createElement('canvas');output.width=full.width;output.height=Math.max(40,Math.round(cut*2.4));
   output.getContext('2d').drawImage(full,0,0,output.width,output.height,0,0,output.width,output.height);
+  // Preenche o rótulo EDUCADOR(A) que já existe, mantendo a mesma linha e posição.
+  const who=String(teacher||'').trim();
+  if(who){
+   const label=items.find(it=>/EDUCADOR\s*\(\s*A\s*\)\s*:?/i.test(String(it.str||'')));
+   if(label){
+    const scale=2.4,ctx=output.getContext('2d'),x=(label.transform[4]+(label.width||75)+4)*scale;
+    const baseline=(h-label.transform[5])*scale;
+    const available=output.width-x-20;
+    if(baseline<output.height && available>100){
+     ctx.fillStyle='#ffffff';ctx.fillRect(x,baseline-24,available,28);
+     ctx.font='20px Arial';ctx.fillStyle='#171717';ctx.textAlign='left';
+     ctx.fillText(who,x,baseline-3,available);
+    }
+   }
+  }
   return {data:output.toDataURL('image/png'),ratio:output.height/output.width};
  }
  if(/\.docx$/i.test(file.name)){
@@ -95,6 +110,20 @@ export async function captureOriginalHeader(file) {
    const page=host.querySelector('section.docx');
    assert(page,'Não foi possível interpretar o cabeçalho da atividade Word.');
    if(document.fonts?.ready)await document.fonts.ready;
+   // Apenas a visualização: substitui o espaço vazio ao lado de EDUCADOR(A)
+   // no cabeçalho renderizado do arquivo original, sem criar uma linha nova.
+   const who=String(teacher||'').trim();
+   if(who){
+    const all=[...page.querySelectorAll('span,p,td,div')];
+    const matches=all.filter(el=>/EDUCADOR\s*\(\s*A\s*\)\s*:?/i.test(el.textContent||''));
+    matches.sort((a,b)=>(a.textContent||'').length-(b.textContent||'').length);
+    const target=matches.find(el=>(el.textContent||'').length<180);
+    if(target){
+     const before=target.textContent||'';
+     target.textContent=before.replace(/(EDUCADOR\s*\(\s*A\s*\)\s*:?)\s*_{0,80}/i,
+       (_match,label)=>label+' '+who+' ');
+    }
+   }
    const candidates=[...page.querySelectorAll('p,td')].filter(n=>/^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-]\s*\S/i.test(n.textContent?.trim()||''));
    const rect=page.getBoundingClientRect();
    const y=candidates.length?Math.min(...candidates.map(n=>n.getBoundingClientRect().top-rect.top)):rect.height*.20;
