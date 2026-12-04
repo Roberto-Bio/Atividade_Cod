@@ -2,7 +2,7 @@
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
 import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4';
-import {preserveOriginalDocxHeader} from './cabecalho-original.js?v=6.4';
+import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.2';
 import {docxAsPdf} from './render-documento.js?v=6.4';
 
 const $ = (id)=>document.getElementById(id);
@@ -235,7 +235,7 @@ async function process(){
    // Preserve o cabeçalho do documento enviado (logotipo, escola, dados e estilos).
    const output=/\.docx$/i.test(file.name)
     ? await preserveOriginalDocxHeader(file,basic,version.id)
-    : basic;
+    : await preservePdfHeaderAsDocx(file,basic,version.id);
    zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,output);
    // PDF da mesma paginação do DOCX, preservando o cabeçalho do modelo original.
    zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await docxAsPdf(output));
