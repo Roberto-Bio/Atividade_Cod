@@ -200,7 +200,11 @@ export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId)
  pack.file('word/_rels/document.xml.rels',rels);
  pack.file('word/media/cabecalho-pdf-original.png',picture.split(',')[1],{base64:true});
  const width=8950000, ratio=pic.naturalHeight/pic.naturalWidth;
- const body=inlineHeaderXml(id,ratio,width)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+sectionOneColumn(sect);
+ // Evita que o cabeçalho genérico da prova reconstruída seja exibido por cima do cabeçalho original do PDF.
+ const cleanSection=sectionOneColumn(sect)
+  .replace(/<w:headerReference\b[^>]*\/>/g,'')
+  .replace(/<w:footerReference\b[^>]*\/>/g,'');
+ const body=inlineHeaderXml(id,ratio,width)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+cleanSection;
  pack.file('word/document.xml',replaceBody(doc,body));
  return pack.generateAsync({type:'blob',compression:'DEFLATE'});
 }
