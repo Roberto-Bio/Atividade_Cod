@@ -41,8 +41,8 @@ function positions(isLandscape){
  // O modelo original enviado tem as instruções na parte de cima e as bolinhas embaixo.
  // Somente a região das bolinhas é substituída; o cabeçalho e instruções ficam intactos.
  return isLandscape
- ? [{x:9,y:125,w:130,h:85.5},{x:158,y:125,w:130,h:85.5}]
- : [{x:18,y:176,w:174,h:114.4}];
+ ? [{x:23,y:137,w:104,h:68.4},{x:171.5,y:137,w:104,h:68.4}]
+ : [{x:28,y:190,w:154,h:101.3}];
 }
 function combinePage(original,card,model){
  const out=document.createElement('canvas');
@@ -77,14 +77,16 @@ function docxFromCanvases(pages){
  const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
  const landscape=pages[0].width>pages[0].height;
  const pgw=landscape?16838:11906,pgh=landscape?11906:16838;
+ // Margens mínimas evitam que a imagem de página inteira provoque uma página vazia.
+ const twipMargin=180;
  for(let i=0;i<pages.length;i++){
-  const id='rIdPQR'+(i+1),image='pagina-'+(i+1)+'.png',cx=pgw*635,cy=pgh*635; // 1 twip = 635 EMU
+  const id='rIdPQR'+(i+1),image='pagina-'+(i+1)+'.png',cx=(pgw-2*twipMargin)*635,cy=(pgh-2*twipMargin)*635; // 1 twip = 635 EMU
   zip.file('word/media/'+image,pages[i].toDataURL('image/png').split(',')[1],{base64:true});
   rels.push('<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'+image+'"/>');
   if(i)body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
-  body.push('<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:keepLines/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+(i+1)+'" name="Gabarito ProvaQR Página '+(i+1)+'"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="'+(i+1)+'" name="'+image+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>');
+  body.push('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="1" w:lineRule="exact"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+(i+1)+'" name="Gabarito ProvaQR Página '+(i+1)+'"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="'+(i+1)+'" name="'+image+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>');
  }
- const sect='<w:sectPr><w:pgSz w:w="'+pgw+'" w:h="'+pgh+'"'+(landscape?' w:orient="landscape"':'')+'/><w:pgMar w:top="0" w:bottom="0" w:left="0" w:right="0" w:header="0" w:footer="0"/></w:sectPr>';
+ const sect='<w:sectPr><w:pgSz w:w="'+pgw+'" w:h="'+pgh+'"'+(landscape?' w:orient="landscape"':'')+'/><w:pgMar w:top="'+twipMargin+'" w:bottom="'+twipMargin+'" w:left="'+twipMargin+'" w:right="'+twipMargin+'" w:header="0" w:footer="0"/></w:sectPr>';
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
  zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdOffice" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
  zip.file('word/_rels/document.xml.rels','<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+rels.join('')+'</Relationships>');
