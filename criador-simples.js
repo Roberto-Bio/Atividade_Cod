@@ -180,7 +180,7 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
    doc.addImage(originalHeader.data,'PNG',14,10,headerW,headerH,undefined,'FAST');
    doc.setFont('helvetica','bold');doc.setFontSize(11);
    doc.text('MODELO '+version.id,196,headerH+15,{align:'right'});
-   if(project.teacher){doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('EDUCADOR(A): '+safe(project.teacher).slice(0,75),14,headerH+15);}
+   if(project.teacher){doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('EDUCADOR(A): '+safe(project.teacher).slice(0,75),14,headerH+15,{maxWidth:140});}
    doc.setDrawColor(180);doc.line(14,firstTop-4,196,firstTop-4);
   }else{
    doc.setFont('helvetica','bold');doc.setFontSize(10);
