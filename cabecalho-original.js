@@ -76,11 +76,12 @@ function generatedBlocks(generated){
  );
 }
 function questionTable(blocks,wide=10100){
- const gap=280, col=Math.floor((wide-gap)/2);
- const cell=(block)=>'<w:tc><w:tcPr><w:tcW w:w="'+col+'" w:type="dxa"/><w:tcMar><w:right w:w="90" w:type="dxa"/><w:left w:w="90" w:type="dxa"/></w:tcMar></w:tcPr>'+(block||'<w:p xmlns:w="'+W+'"/>')+'</w:tc>';
- const trs=[];
- for(let i=0;i<blocks.length;i+=2)trs.push('<w:tr><w:trPr><w:cantSplit/></w:trPr>'+cell(blocks[i])+cell(blocks[i+1])+'</w:tr>');
- return '<w:tbl xmlns:w="'+W+'"><w:tblPr><w:tblW w:w="'+wide+'" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="'+col+'"/><w:gridCol w:w="'+col+'"/></w:tblGrid>'+trs.join('')+'</w:tbl>';
+ // Duas colunas independentes (questões 1...N/2 na esquerda; restantes na direita).
+ // Evita linhas emparelhadas que desperdiçam espaço quando os enunciados têm alturas diferentes.
+ const col=Math.floor(wide/2),half=Math.ceil(blocks.length/2);
+ const cell=(group)=>'<w:tc><w:tcPr><w:tcW w:w="'+col+'" w:type="dxa"/><w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="65" w:type="dxa"/><w:left w:w="65" w:type="dxa"/></w:tcMar></w:tcPr>'+group.join('')+'</w:tc>';
+ const left=blocks.slice(0,half),right=blocks.slice(half);
+ return '<w:tbl xmlns:w="'+W+'"><w:tblPr><w:tblW w:w="'+wide+'" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellSpacing w:w="0" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="'+col+'"/><w:gridCol w:w="'+col+'"/></w:tblGrid><w:tr>'+cell(left)+cell(right)+'</w:tr></w:tbl>';
 }
 function getTableWidth(section){
  const w=Number(section.match(/w:pgSz\b[^>]*\bw:w="(\d+)"/)?.[1]||11906);
