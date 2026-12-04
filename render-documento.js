@@ -30,6 +30,10 @@ export async function renderDocxPages(blob,expectedFirstQuestion=''){
   const out=[];
   for(const page of pages){
    assert(page.offsetWidth>250&&page.offsetHeight>250,'A página Word não possui dimensões válidas.');
+   // docx-preview não calcula todas as quebras automáticas de página do Word.
+   // Impedir corte de questões: melhor orientar conversão pelo Word do que gerar PDF incompleto.
+   assert(page.scrollHeight<=page.clientHeight+15,
+    'O conteúdo ultrapassou a página ao converter o Word para PDF. Abra a prova DOCX no Word e exporte para PDF para preservar todas as questões.');
    const canvas=await window.html2canvas(page,{
     backgroundColor:'#ffffff',scale:2,logging:false,useCORS:true,
     scrollX:0,scrollY:0,windowWidth:Math.max(1500,document.documentElement.clientWidth)
