@@ -1,130 +1,131 @@
 /**
- * ProvaQR v6.3 — Reaproveita o cabeçalho real do DOCX de origem.
- * Mantém tabelas, logo, desenhos, estilos, cabeçalhos do Word e relacionamentos do documento original.
- * Modifica somente o corpo depois do primeiro enunciado e acrescenta o identificador do modelo.
+ * ProvaQR v6.4: cabeçalho do DOCX de origem + questões editáveis em tabela 2 colunas.
+ * Sem quebras de seção no meio da página (causa da primeira folha vazia).
  */
-const check=(ok,msg)=>{if(!ok)throw Error(msg);};
-const NS='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const RELS='http://schemas.openxmlformats.org/package/2006/relationships';
+const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const safe=s=>String(s??'');
 const esc=s=>safe(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const nodeName=x=>(x?.localName||x?.nodeName||'').replace(/^.*:/,'');
-const serializer=()=>new XMLSerializer();
-function docText(el){
- return [...el.getElementsByTagNameNS(NS,'t')].map(x=>x.textContent||'').join('').trim().replace(/\s+/g,' ');
+const check=(b,m)=>{if(!b)throw Error(m);};
+const name=n=>(n?.localName||n?.nodeName||'').replace(/^.*:/,'');
+const xml=n=>new XMLSerializer().serializeToString(n);
+const parse=x=>{const d=new DOMParser().parseFromString(x,'application/xml');check(!d.querySelector('parsererror'),'Documento Word contém XML inválido.');return d;};
+function text(n){return [...n.getElementsByTagNameNS(W,'t')].map(t=>t.textContent||'').join('').replace(/\s+/g,' ').trim();}
+function isStart(p){return /^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-]\s*\S/i.test(text(p));}
+function containsFirstQuestion(n){return name(n)==='p'?isStart(n):[...n.getElementsByTagNameNS(W,'p')].some(isStart);}
+function isEmptyPara(n){return name(n)==='p'&&!text(n)&&!n.getElementsByTagNameNS(W,'drawing').length&&!n.getElementsByTagNameNS(W,'pict').length;}
+function headerPartOfTable(table){
+ const copy=table.cloneNode(true),rows=[...copy.childNodes].filter(n=>n.nodeType===1&&name(n)==='tr');
+ let hit=false;for(const row of rows){if(hit||containsFirstQuestion(row)){hit=true;row.parentNode.removeChild(row);}}
+ return hit&&[...copy.childNodes].some(n=>n.nodeType===1&&name(n)==='tr')?xml(copy):'';
 }
-function startsQuestion(s){
- return /^(?:QUEST[AÃ]O\s*)?0?1\s*[.)\-:]\s*\S/i.test(s.replace(/^\s+/,''));
-}
-function hasStart(el){
- if(nodeName(el)==='p' && startsQuestion(docText(el)))return true;
- return [...el.getElementsByTagNameNS(NS,'p')].some(p=>startsQuestion(docText(p)));
-}
-function keepTableHead(table) {
- const clone=table.cloneNode(true);
- const rows=[...clone.childNodes].filter(x=>x.nodeType===1 && nodeName(x)==='tr');
- let hit=false;
- for(const row of rows) {
-  if(hit || hasStart(row)){hit=true;row.parentNode.removeChild(row);}
- }
- return [...clone.childNodes].some(x=>x.nodeType===1&&nodeName(x)==='tr') ? serializer().serializeToString(clone) : '';
-}
-function extractOriginalPrefix(xml) {
- const doc=new DOMParser().parseFromString(xml,'application/xml');
- check(!doc.querySelector('parsererror'),'O modelo DOCX contém XML inválido.');
- const body=doc.getElementsByTagNameNS(NS,'body')[0];
- check(body,'Não foi possível ler o corpo do DOCX original.');
- const children=[...body.childNodes].filter(x=>x.nodeType===1);
- const saved=[];let found=false;
- for(const el of children){
-  const n=nodeName(el);
-  if(n==='sectPr')continue;
-  if(hasStart(el)){
-   if(n==='tbl'){const prefix=keepTableHead(el);if(prefix)saved.push(prefix);}
+function getSourceHeader(original) {
+ const root=parse(original);
+ const body=root.getElementsByTagNameNS(W,'body')[0];
+ check(body,'Não foi encontrado o conteúdo do DOCX original.');
+ const nodes=[...body.childNodes].filter(n=>n.nodeType===1),prefix=[];let found=false;
+ for(const el of nodes){
+  if(name(el)==='sectPr')break;
+  if(containsFirstQuestion(el)){
+   if(name(el)==='tbl'){
+    const p=headerPartOfTable(el);if(p)prefix.push(p);
+   }
    found=true;break;
   }
-  saved.push(serializer().serializeToString(el));
+  prefix.push(el);
  }
- check(found,'Não foi possível localizar o início da questão 01 para preservar o cabeçalho. Confira a numeração do documento.');
- const final=[...children].reverse().find(x=>nodeName(x)==='sectPr');
- const sectXml=final?serializer().serializeToString(final):'<w:sectPr xmlns:w="'+NS+'"><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1100" w:bottom="900" w:left="900" w:right="900"/></w:sectPr>';
- const signature=saved.join('');
- check(signature.length>35 || /<w:headerReference\b/.test(sectXml),
-  'O arquivo não contém um cabeçalho isolável anterior à questão 01. Envie o DOCX original com o cabeçalho completo.');
- return {prefix:signature,sectXml};
+ check(found,'Questão 01 não localizada. Não é seguro separar o cabeçalho das questões.');
+ while(prefix.length&&typeof prefix.at(-1)!=='string'&&isEmptyPara(prefix.at(-1)))prefix.pop();
+ // Non-textual school banner images and original tables remain intact and editable where applicable.
+ const header=prefix.map(x=>typeof x==='string'?x:xml(x)).join('');
+ const section=[...nodes].reverse().find(n=>name(n)==='sectPr');
+ const sect=section?xml(section):'<w:sectPr xmlns:w="'+W+'"><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:bottom="800" w:left="900" w:right="900"/></w:sectPr>';
+ return {header,section:sect};
 }
-function changeCols(sect,num){
- let s=sect;
- // Avoid inheriting source column settings that could change the header geometry.
- const cols= '<w:cols xmlns:w="'+NS+'" w:num="'+num+'" w:space="300"/>';
- if(/<w:cols\b[^>]*\/>/.test(s))s=s.replace(/<w:cols\b[^>]*\/>/,cols);
- else if(/<w:cols\b[^>]*>[\s\S]*?<\/w:cols>/.test(s))s=s.replace(/<w:cols\b[^>]*>[\s\S]*?<\/w:cols>/,cols);
- else s=s.replace('</w:sectPr>',cols+'</w:sectPr>');
+function sectionOneColumn(section){
+ let s=section;
+ const one='<w:cols xmlns:w="'+W+'" w:num="1"/>';
+ if(/<w:cols\b[^>]*\/>/.test(s))s=s.replace(/<w:cols\b[^>]*\/>/,one);
+ else if(/<w:cols\b[^>]*>[\s\S]*?<\/w:cols>/.test(s))s=s.replace(/<w:cols\b[^>]*>[\s\S]*?<\/w:cols>/,one);
+ else s=s.replace('</w:sectPr>',one+'</w:sectPr>');
+ // Remove section's page-break type if present; only one section at the end.
+ s=s.replace(/<w:type\b[^>]*\/>/g,'');
  return s;
 }
-function removeQuestionDocSection(xml){
- const doc=new DOMParser().parseFromString(xml,'application/xml');
- check(!doc.querySelector('parsererror'),'Erro ao ler conteúdo gerado do Word.');
- const body=doc.getElementsByTagNameNS(NS,'body')[0];
- check(body,'Corpo das novas questões não encontrado.');
- return [...body.childNodes].filter(x=>x.nodeType===1 && nodeName(x)!=='sectPr').map(x=>serializer().serializeToString(x)).join('');
+function modelParagraph(id){
+ return '<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="right"/><w:spacing w:before="0" w:after="60"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="106F88"/><w:sz w:val="20"/></w:rPr><w:t>MODELO '+esc(id)+'</w:t></w:r></w:p>';
 }
-function xmlBodyReplace(xml,body){
- const re=/(<w:body\b[^>]*>)[\s\S]*?(<\/w:body>)/;
- check(re.test(xml),'Não foi possível atualizar o corpo do Word.');
- return xml.replace(re,(_,a,b)=>a+body+b);
-}
-function appendRelationships(existing,arr){
- if(!arr.length)return existing;
- check(existing.includes('</Relationships>'),'Relações do DOCX original estão inválidas.');
- return existing.replace('</Relationships>',arr.join('')+'</Relationships>');
-}
-function makeModelP(id){
- return '<w:p xmlns:w="'+NS+'"><w:pPr><w:jc w:val="right"/><w:spacing w:before="40" w:after="90"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="0A6075"/><w:sz w:val="22"/></w:rPr><w:t>MODELO '+esc(id)+'</w:t></w:r></w:p>';
-}
-export async function preserveOriginalDocxHeader(originalFile, generatedBlob, modelId) {
- check(window.JSZip,'Biblioteca ZIP indisponível.');
- const original=await JSZip.loadAsync(await originalFile.arrayBuffer());
- const generated=await JSZip.loadAsync(await generatedBlob.arrayBuffer());
- check(original.file('word/document.xml'),'Arquivo original não é um Word DOCX válido.');
- const originalXml=await original.file('word/document.xml').async('string');
- const genXml=await generated.file('word/document.xml').async('string');
- const {prefix,sectXml}=extractOriginalPrefix(originalXml);
- let questions=removeQuestionDocSection(genXml);
- const genRels=await generated.file('word/_rels/document.xml.rels')?.async('string')||'';
- let rels=await original.file('word/_rels/document.xml.rels')?.async('string');
- if(!rels)rels='<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="'+RELS+'"></Relationships>';
- const matches=[...genRels.matchAll(/<Relationship\b[^>]*Target="media\/([^"]+)"[^>]*\/>/g)];
- const additions=[];
- let idx=0;
- for(const m of matches) {
-  const rel=m[0],oldId=rel.match(/\bId="([^"]+)"/)?.[1],name=m[1];
-  if(!oldId)continue;
-  const src=generated.file('word/media/'+name);
-  if(!src)continue;
-  const newId='rIdPQRFigure'+(++idx),newName='pqr-'+modelId+'-'+idx+'-'+name;
-  original.file('word/media/'+newName,await src.async('uint8array'));
-  questions=questions.replaceAll('r:embed="'+oldId+'"','r:embed="'+newId+'"');
-  additions.push('<Relationship Id="'+newId+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'+newName+'"/>');
+function generatedBlocks(generated){
+ const doc=parse(generated),body=doc.getElementsByTagNameNS(W,'body')[0];
+ check(body,'As questões geradas não contêm um corpo válido.');
+ const paragraphs=[...body.childNodes].filter(n=>n.nodeType===1&&name(n)!=='sectPr');
+ const blocks=[];let current=null;
+ for(const para of paragraphs){
+  const m=text(para).match(/^0*(\d{1,3})\s*[.):]\s+\S/);
+  if(m){current={num:Number(m[1]),parts:[]};blocks.push(current);}
+  if(current)current.parts.push(xml(para));
  }
- original.file('word/_rels/document.xml.rels',appendRelationships(rels,additions));
- const ct=await original.file('[Content_Types].xml')?.async('string')||'';
- if(ct && ct.includes('</Types>')) {
-  let next=ct;
+ check(blocks.length,'Não foram encontradas questões editáveis na prova gerada.');
+ check(blocks.every((b,i)=>b.num===i+1),'A numeração das questões geradas não está na sequência correta.');
+ return blocks.map(b=>b.parts.join(''));
+}
+function questionTable(blocks,wide=10100){
+ const gap=280, col=Math.floor((wide-gap)/2);
+ const cell=(block)=>'<w:tc><w:tcPr><w:tcW w:w="'+col+'" w:type="dxa"/><w:tcMar><w:right w:w="90" w:type="dxa"/><w:left w:w="90" w:type="dxa"/></w:tcMar></w:tcPr>'+(block||'<w:p xmlns:w="'+W+'"/>')+'</w:tc>';
+ const trs=[];
+ for(let i=0;i<blocks.length;i+=2)trs.push('<w:tr>'+cell(blocks[i])+cell(blocks[i+1])+'</w:tr>');
+ return '<w:tbl xmlns:w="'+W+'"><w:tblPr><w:tblW w:w="'+wide+'" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="'+col+'"/><w:gridCol w:w="'+col+'"/></w:tblGrid>'+trs.join('')+'</w:tbl>';
+}
+function getTableWidth(section){
+ const w=Number(section.match(/w:pgSz\b[^>]*\bw:w="(\d+)"/)?.[1]||11906);
+ const mar=section.match(/<w:pgMar\b[^>]*\/>/)?.[0]||'';
+ const left=Number(mar.match(/\bw:left="(\d+)"/)?.[1]||900);
+ const right=Number(mar.match(/\bw:right="(\d+)"/)?.[1]||900);
+ return Math.min(10600,Math.max(8500,w-left-right-120));
+}
+function replaceBody(doc,html){
+ const re=/(<w:body\b[^>]*>)[\s\S]*?(<\/w:body>)/;
+ check(re.test(doc),'Não foi possível substituir as questões no Word.');
+ return doc.replace(re,(_,start,end)=>start+html+end);
+}
+async function transferFigures(src,generated,blocks,model){
+ let relationships=await src.file('word/_rels/document.xml.rels')?.async('string');
+ if(!relationships)relationships='<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+ const genRelationships=await generated.file('word/_rels/document.xml.rels')?.async('string')||'';
+ const imageRels=[...genRelationships.matchAll(/<Relationship\b[^>]*Target="media\/([^"]+)"[^>]*\/>/g)];
+ const additions=[];let i=0;let body=blocks.join('###TABLE_SPLIT###');
+ for(const match of imageRels) {
+  const id=match[0].match(/\bId="([^"]+)"/)?.[1],filename=match[1];
+  if(!id||!generated.file('word/media/'+filename))continue;
+  const newId='rIdPqrV64Img'+(++i),newFilename='provaqr-'+model+'-'+i+'-'+filename;
+  src.file('word/media/'+newFilename,await generated.file('word/media/'+filename).async('uint8array'));
+  body=body.replaceAll('r:embed="'+id+'"','r:embed="'+newId+'"');
+  additions.push('<Relationship Id="'+newId+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/'+newFilename+'"/>');
+ }
+ check(relationships.includes('</Relationships>'),'Relações internas do DOCX inválidas.');
+ src.file('word/_rels/document.xml.rels',relationships.replace('</Relationships>',additions.join('')+'</Relationships>'));
+ const types=await src.file('[Content_Types].xml')?.async('string');
+ if(types){
+  let next=types;
   for(const ext of ['png','jpeg','jpg']){
    if(!new RegExp('Extension="'+ext+'"').test(next))
     next=next.replace('</Types>','<Default Extension="'+ext+'" ContentType="image/'+(ext==='jpg'?'jpeg':ext)+'"/></Types>');
   }
-  original.file('[Content_Types].xml',next);
+  src.file('[Content_Types].xml',next);
  }
- // Section 1: full-width, from the uploaded Word, retaining its logo, school header and fields.
- // Section 2: new questions in TWO editable text columns.
- // Continuous break keeps the two sections on the same page wherever possible.
- const firstSect=changeCols(sectXml,1).replace('<w:sectPr','<w:sectPr').replace(/(<w:sectPr\b[^>]*>)/,
-  '$1<w:type xmlns:w="'+NS+'" w:val="continuous"/>');
- const lastSect=changeCols(sectXml,2);
- const breakP='<w:p xmlns:w="'+NS+'"><w:pPr>'+firstSect+'</w:pPr></w:p>';
- const body=prefix+makeModelP(modelId)+breakP+questions+lastSect;
- original.file('word/document.xml',xmlBodyReplace(originalXml,body));
- return original.generateAsync({type:'blob',compression:'DEFLATE'});
+ return body.split('###TABLE_SPLIT###');
+}
+export async function preserveOriginalDocxHeader(originalFile,generatedBlob,modelId){
+ check(window.JSZip,'Biblioteca Word/ZIP indisponível.');
+ const source=await JSZip.loadAsync(await originalFile.arrayBuffer());
+ const generated=await JSZip.loadAsync(await generatedBlob.arrayBuffer());
+ check(source.file('word/document.xml')&&generated.file('word/document.xml'),'Um dos arquivos Word está inválido.');
+ const originalXml=await source.file('word/document.xml').async('string');
+ const generatedXml=await generated.file('word/document.xml').async('string');
+ const {header,section}=getSourceHeader(originalXml);
+ let questions=generatedBlocks(generatedXml);
+ questions=await transferFigures(source,generated,questions,modelId);
+ const body=header+modelParagraph(modelId)+questionTable(questions,getTableWidth(section))+sectionOneColumn(section);
+ source.file('word/document.xml',replaceBody(originalXml,body));
+ // Preserve header/footer files, embedded school-logo images, styles, headers and relationships from the uploaded DOCX.
+ return source.generateAsync({type:'blob',compression:'DEFLATE'});
 }
