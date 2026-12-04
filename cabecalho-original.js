@@ -198,7 +198,7 @@ export async function preserveOriginalDocxHeader(originalFile,generatedBlob,mode
  * anterior à questão 01, e a insere como imagem no corpo de um DOCX
  * editável de uma coluna contendo tabela de questões em duas colunas.
  */
-async function headerFromPdf(file){
+async function headerFromPdf(file,teacher=''){
  check(window.pdfjsLib,'A biblioteca de leitura PDF não está disponível.');
  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
  const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
@@ -221,6 +221,17 @@ async function headerFromPdf(file){
  const tmp=document.createElement('canvas');tmp.width=Math.round(viewport.width);tmp.height=Math.round(viewport.height);
  await page.render({canvasContext:tmp.getContext('2d'),viewport}).promise;
  canvas.getContext('2d').drawImage(tmp,0,0,canvas.width,canvas.height,0,0,canvas.width,canvas.height);
+ // Digitar no campo EDUCADOR(A) existente na imagem do cabeçalho, sem criar nova linha.
+ const who=String(teacher||'').trim();
+ if(who){
+  const item=content.items.find(it=>/EDUCADOR\s*\(\s*A\s*\)\s*:?/i.test(String(it.str||'')));
+  if(item){
+   const c=canvas.getContext('2d'),scale=2.2;
+   const label=String(item.str||''),x=(item.transform[4]+(item.width||label.length*5)+5)*scale;
+   const y=(height-item.transform[5])*scale;
+   if(y<canvas.height-4){c.fillStyle='#fff';c.fillRect(x,y-24,Math.max(160,canvas.width-x-32),28);c.fillStyle='#171717';c.font='22px Arial';c.fillText(who,x,y-2,canvas.width-x-34);}
+  }
+ }
  return canvas.toDataURL('image/png');
 }
 function inlineHeaderXml(rid,ratio,widthEmu=8950000){
