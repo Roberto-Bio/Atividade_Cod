@@ -1,6 +1,6 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
-import {renderCompactOpticalCard} from './gabaritos.js?v=6.9';
+import {renderCompactOpticalCard} from './gabaritos.js?v=6.9.3';
 import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.9';
 import {captureOriginalHeader} from './render-documento.js?v=6.9';
 import {prepareEducatorHeader} from './educador-cabecalho.js?v=6.9.2';
