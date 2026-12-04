@@ -58,3 +58,52 @@ export async function docxAsPdf(wordBlob,expectedFirstQuestion=''){
  }
  return pdf.output('blob');
 }
+
+
+/** Captura somente o cabeçalho da atividade enviada para o PDF de contingência. */
+export async function captureOriginalHeader(file) {
+ if(/\.pdf$/i.test(file.name)){
+  assert(window.pdfjsLib,'Biblioteca PDF não carregada.');
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  const page=await pdf.getPage(1),viewport=page.getViewport({scale:2.4});
+  const items=(await page.getTextContent()).items;
+  const h=page.view[3]-page.view[1];
+  let y=Infinity;
+  for(const it of items){
+   if(/^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-](?:\s|$)/i.test(String(it.str||'').trim())){
+    const yy=h-(it.transform?.[5]||0);
+    if(yy>h*.07&&yy<y)y=yy;
+   }
+  }
+  const cut=Math.min(h*.32,Number.isFinite(y)?Math.max(h*.11,y-9):h*.21);
+  const full=document.createElement('canvas');
+  full.width=Math.round(viewport.width);full.height=Math.round(viewport.height);
+  await page.render({canvasContext:full.getContext('2d'),viewport}).promise;
+  const output=document.createElement('canvas');output.width=full.width;output.height=Math.max(40,Math.round(cut*2.4));
+  output.getContext('2d').drawImage(full,0,0,output.width,output.height,0,0,output.width,output.height);
+  return {data:output.toDataURL('image/png'),ratio:output.height/output.width};
+ }
+ if(/\.docx$/i.test(file.name)){
+  assert(window.docx?.renderAsync,'Visualizador DOCX indisponível.');
+  assert(window.html2canvas,'Biblioteca de renderização indisponível.');
+  const host=document.createElement('div');
+  host.style.cssText='position:fixed;left:0;top:0;z-index:-2147483647;background:white;pointer-events:none;width:1200px;';
+  document.body.append(host);
+  try{
+   await window.docx.renderAsync(await file.arrayBuffer(),host,host,{inWrapper:false,breakPages:true,renderHeaders:true,renderFooters:true});
+   const page=host.querySelector('section.docx');
+   assert(page,'Não foi possível interpretar o cabeçalho da atividade Word.');
+   if(document.fonts?.ready)await document.fonts.ready;
+   const candidates=[...page.querySelectorAll('p,td')].filter(n=>/^(?:(?:QUEST[AÃ]O)\s*)?0?1\s*[.):\-]\s*\S/i.test(n.textContent?.trim()||''));
+   const rect=page.getBoundingClientRect();
+   const y=candidates.length?Math.min(...candidates.map(n=>n.getBoundingClientRect().top-rect.top)):rect.height*.20;
+   const cut=Math.max(rect.height*.10,Math.min(rect.height*.32,y-8));
+   const full=await window.html2canvas(page,{backgroundColor:'#fff',scale:2,logging:false,useCORS:true});
+   const output=document.createElement('canvas');output.width=full.width;output.height=Math.max(70,Math.round(full.height*(cut/rect.height)));
+   output.getContext('2d').drawImage(full,0,0,output.width,output.height,0,0,output.width,output.height);
+   return {data:output.toDataURL('image/png'),ratio:output.height/output.width};
+  }finally{host.remove();}
+ }
+ throw Error('Envie atividade em DOCX ou PDF.');
+}
