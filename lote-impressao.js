@@ -1,0 +1,84 @@
+// ProvaQR v6.7: ordem única, balanceada e sem blocos por modelo
+export function balancedPrintOrder(versions,total){
+ if(!Number.isInteger(total)||total<1||total>500)throw Error('Quantidade de cópias: 1 a 500.');
+ if(!versions?.length)throw Error('Não há modelos de avaliação.');
+ const ids=versions.map(v=>v.id),per=Math.floor(total/ids.length),extra=total%ids.length;
+ const randomize=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+ const extraIds=new Set(randomize(ids).slice(0,extra));
+ const pool=ids.flatMap(id=>Array(per+(extraIds.has(id)?1:0)).fill(id));
+ let best=randomize(pool),bestCost=total;
+ for(let j=0;j<80;j++){
+  const candidate=randomize(pool),cost=candidate.reduce((n,id,i)=>n+(i&&candidate[i-1]===id?1:0),0);
+  if(cost<bestCost){best=candidate;bestCost=cost;}
+  if(!bestCost)break;
+ }
+ return best;
+}
+export async function mergePdfCopies(pdfMap,order){
+ if(!window.PDFLib?.PDFDocument)throw Error('Biblioteca PDF-Lib não carregada.');
+ const merged=await PDFLib.PDFDocument.create(),sources=new Map();
+ for(const id of new Set(order))sources.set(id,await PDFLib.PDFDocument.load(await pdfMap.get(id).arrayBuffer()));
+ for(const id of order){
+  const src=sources.get(id),pages=await merged.copyPages(src,src.getPageIndices());
+  pages.forEach(page=>merged.addPage(page));
+ }
+ return new Blob([await merged.save()],{type:'application/pdf'});
+}
+export async function mergeDocxCopies(docxMap,order){
+ if(!window.JSZip)throw Error('Biblioteca ZIP não carregada.');
+ if(!order.length)throw Error('Nenhuma atividade selecionada.');
+ const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+ const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+ const first=await JSZip.loadAsync(await docxMap.get(order[0]).arrayBuffer());
+ const original=await first.file('word/document.xml').async('string');
+ const xmlDoc=txt=>new DOMParser().parseFromString(txt,'application/xml');
+ const serializer=new XMLSerializer();
+ function parts(txt){
+  const root=xmlDoc(txt);
+  if(root.querySelector('parsererror'))throw Error('XML DOCX inválido.');
+  const body=root.getElementsByTagNameNS(W,'body')[0];
+  if(!body)throw Error('Documento Word sem corpo.');
+  const elems=[...body.childNodes].filter(e=>e.nodeType===1);
+  const sect=elems.findLast(e=>e.localName==='sectPr');
+  return {content:elems.filter(e=>e.localName!=='sectPr').map(e=>serializer.serializeToString(e)).join(''),
+   section:sect?serializer.serializeToString(sect):''};
+ }
+ const relPath='word/_rels/document.xml.rels',rels=await first.file(relPath).async('string');
+ let added='',number=10000;
+ const byModel=new Map();
+ for(const id of new Set(order)){
+  const docx=await JSZip.loadAsync(await docxMap.get(id).arrayBuffer());
+  let body=parts(await docx.file('word/document.xml').async('string')).content;
+  const rxml=await docx.file(relPath)?.async('string')||'';
+  const map=new Map();
+  for(const m of rxml.matchAll(/<Relationship\b[^>]*\/>/g)){
+   const el=m[0],rid=el.match(/\bId="([^"]+)"/)?.[1],target=el.match(/\bTarget="([^"]+)"/)?.[1],type=el.match(/\bType="([^"]+)"/)?.[1];
+   if(rid&&target&&type)map.set(rid,{target,type});
+  }
+  for(const oldId of new Set([...body.matchAll(/\br:embed="([^"]+)"/g)].map(m=>m[1]))){
+   const rel=map.get(oldId);
+   if(!rel||!rel.type.endsWith('/image'))continue;
+   const imagePath=rel.target.startsWith('/')?rel.target.slice(1):'word/'+rel.target;
+   const img=docx.file(imagePath);
+   if(!img)throw Error('Figura ausente no Word: '+imagePath);
+   const newId='rIdBatch'+(++number),newTarget='media/batch_'+number+'_'+rel.target.split('/').pop();
+   first.file('word/'+newTarget,await img.async('uint8array'));
+   body=body.replaceAll('r:embed="'+oldId+'"','r:embed="'+newId+'"');
+   added+='<Relationship Id="'+newId+'" Type="'+rel.type+'" Target="'+newTarget+'"/>';
+  }
+  byModel.set(id,body);
+ }
+ const breaker='<w:p xmlns:w="'+W+'"><w:r><w:br w:type="page"/></w:r></w:p>';
+ const originalParts=parts(original);
+ const joined=order.map((id,i)=>(i?breaker:'')+byModel.get(id)).join('')+originalParts.section;
+ const result=original.replace(/(<w:body\b[^>]*>)[\s\S]*?(<\/w:body>)/,(_,start,end)=>start+joined+end);
+ if(result===original)throw Error('Falha ao unir provas no Word.');
+ first.file('word/document.xml',result);
+ first.file(relPath,rels.replace('</Relationships>',added+'</Relationships>'));
+ const ct=await first.file('[Content_Types].xml').async('string');
+ let types=ct;for(const [ext,mime] of [['png','image/png'],['jpeg','image/jpeg'],['jpg','image/jpeg']]){
+  if(!types.includes('Extension="'+ext+'"'))types=types.replace('</Types>','<Default Extension="'+ext+'" ContentType="'+mime+'"/></Types>');
+ }
+ first.file('[Content_Types].xml',types);
+ return first.generateAsync({type:'blob',compression:'DEFLATE'});
+}
