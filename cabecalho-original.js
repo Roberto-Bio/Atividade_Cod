@@ -76,12 +76,24 @@ function generatedBlocks(generated){
  );
 }
 function questionTable(blocks,wide=10100){
- // Duas colunas independentes (questões 1...N/2 na esquerda; restantes na direita).
- // Evita linhas emparelhadas que desperdiçam espaço quando os enunciados têm alturas diferentes.
+ // Apenas UMA borda central impressa; bordas externas e internas da tabela ficam desativadas.
  const col=Math.floor(wide/2),half=Math.ceil(blocks.length/2);
- const cell=(group)=>'<w:tc><w:tcPr><w:tcW w:w="'+col+'" w:type="dxa"/><w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="65" w:type="dxa"/><w:left w:w="65" w:type="dxa"/></w:tcMar></w:tcPr>'+group.join('')+'</w:tc>';
+ const cell=(group,isLeft)=>{
+  const side=isLeft?'<w:right w:val="single" w:sz="8" w:color="475569"/>':'<w:right w:val="nil"/>';
+  const borders='<w:tcBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/>'+side+'</w:tcBorders>';
+  return '<w:tc><w:tcPr><w:tcW w:w="'+col+'" w:type="dxa"/>'+
+   '<w:tcMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/>'+
+   '<w:right w:w="110" w:type="dxa"/><w:left w:w="110" w:type="dxa"/></w:tcMar>'+
+   borders+'</w:tcPr>'+group.join('')+'</w:tc>';
+ };
  const left=blocks.slice(0,half),right=blocks.slice(half);
- return '<w:tbl xmlns:w="'+W+'"><w:tblPr><w:tblW w:w="'+wide+'" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellSpacing w:w="0" w:type="dxa"/><w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="single" w:sz="8" w:color="374151"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="'+col+'"/><w:gridCol w:w="'+col+'"/></w:tblGrid><w:tr>'+cell(left)+cell(right)+'</w:tr></w:tbl>';
+ const off='<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/>'+
+  '<w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/>';
+ return '<w:tbl xmlns:w="'+W+'"><w:tblPr><w:tblStyle w:val="TableNormal"/>'+
+  '<w:tblW w:w="'+wide+'" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+
+  '<w:tblCellSpacing w:w="0" w:type="dxa"/><w:tblBorders>'+off+'</w:tblBorders></w:tblPr>'+
+  '<w:tblGrid><w:gridCol w:w="'+col+'"/><w:gridCol w:w="'+col+'"/></w:tblGrid>'+
+  '<w:tr>'+cell(left,true)+cell(right,false)+'</w:tr></w:tbl>';
 }
 function getTableWidth(section){
  const w=Number(section.match(/w:pgSz\b[^>]*\bw:w="(\d+)"/)?.[1]||11906);
