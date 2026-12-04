@@ -1,5 +1,5 @@
 // Gabaritos consolidados na mesma ordem das atividades (2 por A4 horizontal).
-import {GABARITO_PAGE,drawGabaritoHalf} from './gabaritos.js?v=6.6.1';
+import {GABARITO_PAGE,drawGabaritoHalf} from './gabaritos.js?v=6.8.1';
 import {payload} from './core.js?v=5.0';
 import {qrDataUrl} from './exporters.js?v=5.0';
 
