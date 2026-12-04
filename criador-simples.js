@@ -1,7 +1,6 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
-import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4.8';
 import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.8';
 import {captureOriginalHeader} from './render-documento.js?v=6.4.8';
 
@@ -129,7 +128,7 @@ export function parseAnswerKey(raw,n,options){
  throw Error(`O gabarito tem ${found.size} respostas numeradas reconhecidas, mas são necessárias ${n}. Informe, por exemplo: 1-A, 2-C, 3-D...`);
 }
 const xmlText=s=>escapeXml(s);
-const p=(text,bold=false,spaceAfter=90,keepNext=false)=>`<w:p><w:pPr><w:spacing w:after="${spaceAfter}"/>${keepNext?'<w:keepNext/><w:keepLines/>':''}</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="19"/>${bold?'<w:b/>':''}</w:rPr><w:t xml:space="preserve">${xmlText(text)}</w:t></w:r></w:p>`;
+const p=(text,bold=false,spaceAfter=0,keepNext=false)=>`<w:p><w:pPr><w:spacing w:before="0" w:after="${spaceAfter}" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/>${bold?'<w:b/>':''}</w:rPr><w:t xml:space="preserve">${xmlText(text)}</w:t></w:r></w:p>`;
 function imageXml(rId,n,cx,cy){return `<w:p><w:pPr><w:spacing w:after="75"/><w:keepNext/><w:keepLines/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Figura da questão ${n}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="figura-${n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;}
 async function sizeOfDataUrl(src){return await new Promise((resolve)=>{const im=new Image();im.onload=()=>resolve({w:im.naturalWidth,h:im.naturalHeight});im.onerror=()=>resolve({w:500,h:400});im.src=src;});}
 export async function createEditableDocx(project,version,figuresById){
@@ -138,18 +137,18 @@ export async function createEditableDocx(project,version,figuresById){
  const header=`${p(project.title,true,20)}${p(`Professor(a): ${project.teacher||'________________'}   |   Modelo ${version.id}   |   Valor: ${project.examValue} pontos`,false,15)}${p('Aluno(a): ___________________________________   Turma: __________  Data: ____/____/____',false,25)}`;
  for(let i=0;i<version.questions.length;i++){
   const q=version.questions[i];
-  body.push(p(`${i+1}. ${q.text}`,true,65,true));
+  body.push(p(`${i+1}. ${q.text}`,true,20,false));
   for(const imageSrc of figuresById.get(q.questionId)||[]){
    const match=imageSrc.match(/^data:image\/(png|jpe?g);base64,(.+)$/i);
    if(!match)continue;
    const ext=match[1].toLowerCase()==='png'?'png':'jpeg';
    const id=media.length+1,relId=`rIdImg${id}`,name=`figura-${id}.${ext}`;
-   const sz=await sizeOfDataUrl(imageSrc);const width=2450000,height=Math.round(width*sz.h/sz.w);
+   const sz=await sizeOfDataUrl(imageSrc);const width=1900000,height=Math.min(1120000,Math.round(width*sz.h/sz.w));
    media.push({name,base64:match[2]});
    rels.push(`<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}"/>`);
    body.push(imageXml(relId,id,width,Math.min(height,4200000)));
   }
-  q.options.forEach((option,j)=>body.push(p(`${ALPHABET[j]}) ${option}`,false,j===q.options.length-1?130:50,j<q.options.length-1)));
+  q.options.forEach((option,j)=>body.push(p(`${ALPHABET[j]}) ${option}`,false,j===q.options.length-1?50:0,false)));
  }
  // O Word recria automaticamente as duas colunas, e cada texto e figura permanece editável.
  body.push('<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1260" w:right="900" w:bottom="800" w:left="900" w:header="280" w:footer="280" w:gutter="0"/><w:cols w:num="2" w:space="300"/></w:sectPr>');
@@ -224,7 +223,7 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
 async function process(){
  const button=$('process');button.disabled=true;zipReady=null;$('downloadAgain').disabled=true;
  try{
-  required(window.JSZip&&window.jspdf?.jsPDF&&window.QRCode&&window.PDFLib,'Uma ou mais bibliotecas não carregaram. Confirme sua conexão com a internet.');
+  required(window.JSZip&&window.jspdf?.jsPDF&&window.QRCode,'Uma ou mais bibliotecas não carregaram. Confirme sua conexão com a internet.');
   const file=$('examFile').files[0],qCount=Number($('qCount').value),aCount=Number($('aCount').value),vCount=Number($('vCount').value),examValue=Number($('examValue').value);
   required(file,'Selecione o DOCX ou PDF da avaliação.');
   required(Number.isInteger(qCount)&&qCount>=1&&qCount<=40,'Questões por prova: 1 a 40.');
@@ -242,8 +241,7 @@ async function process(){
    `A numeração não é contínua de 1 a ${qCount}. Questões reconhecidas: ${numbering.join(', ')}. Confira os números no arquivo.`);
   const sourceKeyFile=$('answerFile').files[0];
   required(sourceKeyFile,'Envie o gabarito respondido com todas as alternativas corretas.');
-  const templateFile=$('templateFile').files[0];
-  required(templateFile,'Envie também o modelo de gabarito em branco, em DOCX ou PDF.');
+  const templateFile=$('templateFile')?.files?.[0]||null;
   const key=await readInput(sourceKeyFile);
   const answerIndices=parseAnswerKey(key.text,parsed.questions.length,aCount);
   parsed.questions.forEach((q,i)=>q.answer=answerIndices[i]);
@@ -270,13 +268,12 @@ async function process(){
    zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await createExamPdf(project,version,figuresById,originalHeader));
   }
   status('resultStatus','Gerando gabaritos QR compatíveis com o leitor óptico...');
-  // Gabarito do professor, com layout enviado e QR distinto por versão.
-  const custom=await generateCustomTemplate(templateFile,project,project.versions,(current,total)=>status('resultStatus',`Aplicando QR ao modelo enviado: ${current}/${total}...`));
-  for(const result of custom)zip.file('Gabaritos_Modelo_Enviado/'+result.name,result.blob);
-  // Modelo óptico padrão para contingência e teste comparativo.
-  zip.file('Gabaritos_QR_Reserva/Gabaritos_por_modelo_padrao.pdf',await makeGabaritosPdf(project,project.versions));
+  // Apenas a geometria óptica validada pelo usuário é liberada como gabarito oficial.
+  // NÃO gerar outras cópias DOCX desconfiguradas nem layouts alternativos.
+  zip.file('GABARITOS_OFICIAIS/Gabaritos_QR_Modelos.pdf',await makeGabaritosPdf(project,project.versions));
+  if(templateFile)zip.file('MODELO_RECEBIDO_PARA_REFERENCIA/'+templateFile.name,templateFile);
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
-  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: preserva o cabeçalho do arquivo original quando ele é DOCX e adiciona MODELO A, B, C... As questões continuam editáveis em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: cabeçalho original reproduzido na primeira página, com questões e alternativas em texto nativo distribuídas em duas colunas.\nGabaritos do modelo enviado: DOCX e PDF em layout de página fixo para preservar o cabeçalho e as marcações. Confira visualmente e teste com a câmera antes da aplicação.\nGabarito QR reserva: modelo óptico de segurança caso o modelo original não seja compatível.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - AVALIACAO\n\nPROVAS_DOCX: questoes editaveis, fonte Arial 11 e duas colunas. O cabecalho original e preservado; confira a paginacao antes de imprimir.\nGABARITOS_OFICIAIS/Gabaritos_QR_Modelos.pdf: unico gabarito para impressao e leitura pelo celular; mesmo modelo optico que ja estava correto em Gabaritos_QR_Reserva.\nMODELO_RECEBIDO_PARA_REFERENCIA: arquivo enviado pelo professor (quando fornecido). Nao usar como cartao de correcao.\nprojeto_privado.json: contem as respostas e deve permanecer privado.\n');
   localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
   const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
