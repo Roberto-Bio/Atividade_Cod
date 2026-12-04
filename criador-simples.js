@@ -3,6 +3,7 @@ import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {renderCompactOpticalCard} from './gabaritos.js?v=6.9';
 import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.9';
 import {captureOriginalHeader} from './render-documento.js?v=6.9';
+import {prepareEducatorHeader} from './educador-cabecalho.js?v=6.9.2';
 import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.9';
 import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.8.1';
 
@@ -272,16 +273,22 @@ async function process(){
   $('preview').hidden=false;$('preview').textContent=questions.slice(0,3).map((q,i)=>`${i+1}. ${q.text}\n${q.options.map((x,j)=>`${ALPHABET[j]}) ${x}`).join('\n')}\nResposta: ${ALPHABET[q.answer]}`).join('\n\n')+'\n\n(Prévia das três primeiras questões; confira o arquivo gerado.)';
   status('importStatus',`${parsed.questions.length} questões reconhecidas (${parsed.rejected} incompletas). Respostas lidas do gabarito respondido; modelo em branco carregado para receber QR Code.`, 'ok');
   const zip=new JSZip();
-  status('resultStatus','Preservando o cabeçalho da atividade original...');
-  const originalHeader=await captureOriginalHeader(file,project.teacher);
+  status('resultStatus','Preenchendo o campo EDUCADOR(A) no cabeçalho original...');
+  const edited=await prepareEducatorHeader(file,project.teacher);
+  const activitySource=edited.file;
+  const teacherFallback=edited.done?'':project.teacher;
+  if(project.teacher && !edited.done){
+   status('importStatus','Campo EDUCADOR(A) em imagem não identificado automaticamente; usando o cabeçalho original sem inserir linha adicional. Verifique o arquivo antes de imprimir.','warn');
+  }
+  const originalHeader=await captureOriginalHeader(activitySource,teacherFallback);
   const examDocx=new Map(),examPdf=new Map();
   for(let i=0;i<project.versions.length;i++){
    const version=project.versions[i];
    status('resultStatus',`Gerando os quatro modelos: ${i+1}/${project.versions.length}...`);
    const basic=await createEditableDocx(project,version,figuresById);
-   const output=/\.docx$/i.test(file.name)
-    ? await preserveOriginalDocxHeader(file,basic,version.id,project.teacher)
-    : await preservePdfHeaderAsDocx(file,basic,version.id,project.teacher);
+   const output=/\.docx$/i.test(activitySource.name)
+    ? await preserveOriginalDocxHeader(activitySource,basic,version.id,teacherFallback)
+    : await preservePdfHeaderAsDocx(activitySource,basic,version.id,teacherFallback);
    examDocx.set(version.id,output);
    examPdf.set(version.id,await createExamPdf(project,version,figuresById,originalHeader));
   }
