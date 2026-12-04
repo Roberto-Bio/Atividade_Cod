@@ -209,3 +209,11 @@ export async function makeGabaritoPdfIndividual(project,version){
  pdf.addImage(canvas.toDataURL('image/png'),'PNG',0,0,210,297,undefined,'FAST');
  return pdf.output('blob');
 }
+
+/** Cartão compacto para ficar depois da última questão, sem página A4 inteira. */
+export async function renderCompactOpticalCard(project,version){
+ const qr=await loadImage(await qrDataUrl(payload(project,version.id)));
+ const card=createCanvas(ANSWER_RECT.w,ANSWER_RECT.h);
+ drawReadableCard(card.getContext('2d'),project,version,qr);
+ return card.toDataURL('image/png');
+}
