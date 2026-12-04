@@ -52,7 +52,7 @@ function sectionOneColumn(section){
  return s;
 }
 function modelParagraph(id){
- return '<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="right"/><w:spacing w:before="0" w:after="60"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="106F88"/><w:sz w:val="20"/></w:rPr><w:t>MODELO '+esc(id)+'</w:t></w:r></w:p>';
+ return '<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="right"/><w:spacing w:before="0" w:after="20"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="106F88"/><w:sz w:val="22"/></w:rPr><w:t>MODELO '+esc(id)+'</w:t></w:r></w:p>';
 }
 function generatedBlocks(generated){
  const doc=parse(generated),body=doc.getElementsByTagNameNS(W,'body')[0];
