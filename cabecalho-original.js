@@ -54,12 +54,37 @@ function sectionOneColumn(section){
 function modelParagraph(id){
  return '<w:p xmlns:w="'+W+'"><w:pPr><w:jc w:val="right"/><w:spacing w:before="0" w:after="20"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="106F88"/><w:sz w:val="22"/></w:rPr><w:t>MODELO '+esc(id)+'</w:t></w:r></w:p>';
 }
-function educatorParagraph(teacher){
- const v=String(teacher||'').trim();
- if(!v)return '';
- return '<w:p xmlns:w="'+W+'"><w:pPr><w:spacing w:before="0" w:after="20"/></w:pPr>'+
-  '<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr>'+
-  '<w:t xml:space="preserve">EDUCADOR(A): '+esc(v)+'</w:t></w:r></w:p>';
+// Completa o campo EDUCADOR(A) já existente; não cria uma segunda linha no cabeçalho.
+function fillExistingEducator(fragment,teacher){
+ const value=String(teacher||'').trim();
+ if(!value)return {xml:fragment,found:false};
+ const wrapper='<w:root xmlns:w="'+W+'">'+fragment+'</w:root>';
+ const doc=parse(wrapper);
+ const texts=[...doc.getElementsByTagNameNS(W,'t')];
+ const combined=texts.map(n=>n.textContent||'').join('');
+ const match=/EDUCADOR\s*\(\s*A\s*\)\s*:?/i.exec(combined);
+ if(!match)return {xml:fragment,found:false};
+ const end=match.index+match[0].length;
+ let cursor=0;
+ for(let i=0;i<texts.length;i++){
+  const node=texts[i],current=node.textContent||'',next=cursor+current.length;
+  if(next>=end){
+   const pos=end-cursor;
+   const tail=current.slice(pos).replace(/^[\s\u00a0]*_{2,}[\s\u00a0]*/,' ');
+   node.textContent=current.slice(0,pos)+(current.slice(0,pos).endsWith(' ')?'':' ')+value+tail;
+   node.setAttribute('xml:space','preserve');
+   // Elimina somente sublinhados de preenchimento no próximo trecho adjacente.
+   for(let j=i+1;j<texts.length;j++){
+    const v=texts[j].textContent||'';
+    if(!/^[\s\u00a0_]*$/.test(v))break;
+    texts[j].textContent=v.replace(/_{2,}/g,'');
+   }
+   const root=doc.documentElement,serializer=new XMLSerializer();
+   return {xml:[...root.childNodes].map(n=>serializer.serializeToString(n)).join(''),found:true};
+  }
+  cursor=next;
+ }
+ return {xml:fragment,found:false};
 }
 function generatedBlocks(generated){
  const doc=parse(generated),body=doc.getElementsByTagNameNS(W,'body')[0];
@@ -151,8 +176,18 @@ export async function preserveOriginalDocxHeader(originalFile,generatedBlob,mode
  const {header,section}=getSourceHeader(originalXml);
  let questions=generatedBlocks(generatedXml);
  questions=await transferFigures(source,generated,questions,modelId);
- const body=header+educatorParagraph(teacher)+modelParagraph(modelId)+questionTable(questions,getTableWidth(section))+sectionOneColumn(section);
+ const filled=fillExistingEducator(header,teacher);
+ const body=filled.xml+modelParagraph(modelId)+questionTable(questions,getTableWidth(section))+sectionOneColumn(section);
  source.file('word/document.xml',replaceBody(originalXml,body));
+ // O rótulo EDUCADOR(A) também pode estar no cabeçalho nativo (word/header*.xml).
+ if(!filled.found && teacher){
+  const names=Object.keys(source.files).filter(p=>/^word\/header\d+\.xml$/i.test(p));
+  for(const headerPath of names){
+   const xmlHeader=await source.file(headerPath).async('string');
+   const found=fillExistingEducator(xmlHeader,teacher);
+   if(found.found){source.file(headerPath,found.xml);break;}
+  }
+ }
  // Preserve header/footer files, embedded school-logo images, styles, headers and relationships from the uploaded DOCX.
  return source.generateAsync({type:'blob',compression:'DEFLATE'});
 }
@@ -204,7 +239,7 @@ function inlineHeaderXml(rid,ratio,widthEmu=8950000){
 }
 export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId,teacher=''){
  check(window.JSZip,'Biblioteca Word/ZIP indisponível.');
- const picture=await headerFromPdf(originalPdf);
+ const picture=await headerFromPdf(originalPdf,teacher);
  const pic=new Image();
  await new Promise((resolve,reject)=>{pic.onload=resolve;pic.onerror=reject;pic.src=picture;});
  const pack=await JSZip.loadAsync(await generatedBlob.arrayBuffer());
@@ -224,7 +259,7 @@ export async function preservePdfHeaderAsDocx(originalPdf,generatedBlob,modelId,
  const cleanSection=sectionOneColumn(sect)
   .replace(/<w:headerReference\b[^>]*\/>/g,'')
   .replace(/<w:footerReference\b[^>]*\/>/g,'');
- const body=inlineHeaderXml(id,ratio,width)+educatorParagraph(teacher)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+cleanSection;
+ const body=inlineHeaderXml(id,ratio,width)+modelParagraph(modelId)+questionTable(blocks,getTableWidth(sect))+cleanSection;
  pack.file('word/document.xml',replaceBody(doc,body));
  return pack.generateAsync({type:'blob',compression:'DEFLATE'});
 }
