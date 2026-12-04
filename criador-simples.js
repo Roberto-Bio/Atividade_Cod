@@ -3,6 +3,8 @@ import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf,makeGabaritoDocx,makeGabaritoPdfIndividual} from './gabaritos.js?v=6.6.1';
 import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.6.1';
 import {captureOriginalHeader} from './render-documento.js?v=6.4.8';
+import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.7';
+import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.7';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -226,12 +228,13 @@ async function process(){
  const button=$('process');button.disabled=true;zipReady=null;$('downloadAgain').disabled=true;
  try{
   required(window.JSZip&&window.jspdf?.jsPDF&&window.QRCode,'Uma ou mais bibliotecas não carregaram. Confirme sua conexão com a internet.');
-  const file=$('examFile').files[0],qCount=Number($('qCount').value),aCount=Number($('aCount').value),vCount=Number($('vCount').value),examValue=Number($('examValue').value);
+  const file=$('examFile').files[0],qCount=Number($('qCount').value),aCount=Number($('aCount').value),vCount=Number($('vCount').value),examValue=Number($('examValue').value),totalCopies=Number($('copiesCount').value);
   required(file,'Selecione o DOCX ou PDF da avaliação.');
   required(Number.isInteger(qCount)&&qCount>=1&&qCount<=40,'Questões por prova: 1 a 40.');
   required(Number.isInteger(aCount)&&aCount>=2&&aCount<=8,'Alternativas: 2 a 8.');
   required(Number.isInteger(vCount)&&vCount>=1&&vCount<=100,'Versões: 1 a 100.');
   required(Number.isFinite(examValue)&&examValue>0&&examValue<=100,'Valor da prova: maior que zero, até 100 pontos.');
+  required(Number.isInteger(totalCopies)&&totalCopies>=1&&totalCopies<=500,'Informe entre 1 e 500 atividades para a turma.');
   status('importStatus','Lendo a atividade e localizando as questões...');
   const document=await readInput(file);
   const parsed=parseQuestionBank(document.text,aCount,document.images);
@@ -257,35 +260,40 @@ async function process(){
   const zip=new JSZip();
   status('resultStatus','Preservando o cabeçalho da atividade original...');
   const originalHeader=await captureOriginalHeader(file);
+  const examDocx=new Map(),examPdf=new Map();
   for(let i=0;i<project.versions.length;i++){
    const version=project.versions[i];
-   status('resultStatus',`Gerando provas editáveis e PDFs: ${i+1}/${project.versions.length}...`);
+   status('resultStatus',`Gerando os quatro modelos: ${i+1}/${project.versions.length}...`);
    const basic=await createEditableDocx(project,version,figuresById);
-   // Preserve o cabeçalho do documento enviado (logotipo, escola, dados e estilos).
    const output=/\.docx$/i.test(file.name)
     ? await preserveOriginalDocxHeader(file,basic,version.id)
     : await preservePdfHeaderAsDocx(file,basic,version.id);
-   zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,output);
-   // PDF da mesma paginação do DOCX, preservando o cabeçalho do modelo original.
-   zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await createExamPdf(project,version,figuresById,originalHeader));
+   examDocx.set(version.id,output);
+   examPdf.set(version.id,await createExamPdf(project,version,figuresById,originalHeader));
   }
-  status('resultStatus','Gerando gabaritos QR compatíveis com o leitor óptico...');
-  // Apenas a geometria óptica validada pelo usuário é liberada como gabarito oficial.
-  // NÃO gerar outras cópias DOCX desconfiguradas nem layouts alternativos.
-  zip.file('GABARITOS_OFICIAIS/Gabaritos_QR_Modelos.pdf',await makeGabaritosPdf(project,project.versions));
-  for(const version of project.versions){
-   status('resultStatus',`Gerando gabarito DOCX/PDF do modelo ${version.id}...`);
-   zip.file(`GABARITOS_OFICIAIS/DOCX/Gabarito_Modelo_${version.id}.docx`,await makeGabaritoDocx(project,version));
-   zip.file(`GABARITOS_OFICIAIS/PDF/Gabarito_Modelo_${version.id}.pdf`,await makeGabaritoPdfIndividual(project,version));
-  }
+  const order=balancedPrintOrder(project.versions,totalCopies);
+  const distribution=project.versions.map(v=>v.id+': '+order.filter(id=>id===v.id).length).join(' · ');
+  status('resultStatus',`Montando as ${totalCopies} atividades em ordem misturada...`);
+  const allExamDocx=await mergeDocxCopies(examDocx,order);
+  const allExamPdf=await mergePdfCopies(examPdf,order);
+  zip.file('01_ATIVIDADES/Atividades_Turma_'+totalCopies+'.docx',allExamDocx);
+  zip.file('01_ATIVIDADES/Atividades_Turma_'+totalCopies+'.pdf',allExamPdf);
+  status('resultStatus','Gerando gabaritos na MESMA ordem das atividades...');
+  const allKeys=await consolidatedAnswerKeys(project,project.versions,order,(count,max)=>status('resultStatus',`Gabaritos: ${count}/${max}...`));
+  zip.file('02_GABARITOS/Gabaritos_Turma_'+totalCopies+'.docx',allKeys.docx);
+  zip.file('02_GABARITOS/Gabaritos_Turma_'+totalCopies+'.pdf',allKeys.pdf);
+  zip.file('ORDEM_PRIVADA_DA_IMPRESSAO.txt','Ordem exata das provas e gabaritos (uso interno do professor):\\n'+
+   order.map((id,i)=>String(i+1).padStart(3,'0')+' - MODELO '+id).join('\\n')+'\\nDistribuição: '+distribution);
+  project.printOrder=order.slice();
+  project.printCopies=totalCopies;
   if(templateFile)zip.file('MODELO_RECEBIDO_PARA_REFERENCIA/'+templateFile.name,templateFile);
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
-  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - AVALIACAO\n\nPROVAS_DOCX: questoes editaveis, fonte Arial 11 e duas colunas. O cabecalho original e preservado; confira a paginacao antes de imprimir.\nGABARITOS_OFICIAIS: inclui o consolidado e gabaritos A-D em PDF e DOCX individuais, com a mesma geometria QR. Os DOCX usam pagina fixa para assegurar impressao e leitura optica.\nMODELO_RECEBIDO_PARA_REFERENCIA: arquivo enviado pelo professor (quando fornecido). Nao usar como cartao de correcao.\nprojeto_privado.json: contem as respostas e deve permanecer privado.\n');
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - LOTE PARA IMPRESSAO\\n\\n01_ATIVIDADES: UM DOCX editavel e UM PDF contendo '+totalCopies+' atividades em ordem misturada.\\n02_GABARITOS: UM DOCX e UM PDF com a MESMA ordem de modelos e quantidade. Duas vias de gabarito por A4 horizontal.\\nA ordem da sequencia impressa esta em ORDEM_PRIVADA_DA_IMPRESSAO.txt, arquivo de controle docente.\\nNUNCA altere a ordem das folhas. O gabarito da posicao 1 corresponde a prova 1, e assim sucessivamente.\\nprojeto_privado.json: contem as respostas; nao publicar.\\n');
   localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
-  const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
+  const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${totalCopies}_atividades.zip`;
   saveBlob(zipReady,name);$('downloadAgain').disabled=false;
-  status('resultStatus',`Pronto: ${project.versions.length} modelos, ${qCount} questões por prova, ${aCount} alternativas, valor ${examValue} pontos.\nZIP baixado. O projeto privado também foi salvo neste navegador para uso no corretor.`, 'ok');
+  status('resultStatus',`Pronto: ${totalCopies} atividades e ${totalCopies} gabaritos, em dois arquivos únicos DOCX/PDF para cada tipo. Distribuição: ${distribution}. ZIP baixado. Sequência de impressão compartilhada entre provas e gabaritos.`, 'ok');
  }catch(error){console.error(error);status('resultStatus',error.message||'Falha ao processar.', 'error');}
  finally{button.disabled=false;}
 }
