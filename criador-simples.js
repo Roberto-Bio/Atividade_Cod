@@ -272,7 +272,7 @@ async function process(){
   status('importStatus',`${parsed.questions.length} questões reconhecidas (${parsed.rejected} incompletas). Respostas lidas do gabarito respondido; modelo em branco carregado para receber QR Code.`, 'ok');
   const zip=new JSZip();
   status('resultStatus','Preservando o cabeçalho da atividade original...');
-  const originalHeader=await captureOriginalHeader(file);
+  const originalHeader=await captureOriginalHeader(file,project.teacher);
   const examDocx=new Map(),examPdf=new Map();
   for(let i=0;i<project.versions.length;i++){
    const version=project.versions[i];
