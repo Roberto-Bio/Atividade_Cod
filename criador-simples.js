@@ -3,7 +3,7 @@ import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
 import {makeGabaritosPdf} from './gabaritos.js';
 import {generateCustomTemplate} from './modelo-gabarito.js?v=6.4.4';
 import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.4.4';
-import {docxAsPdf} from './render-documento.js?v=6.4.4';
+import {captureOriginalHeader} from './render-documento.js?v=6.4.6';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -164,33 +164,60 @@ export async function createEditableDocx(project,version,figuresById){
  media.forEach(img=>zip.file('word/media/'+img.name,img.base64,{base64:true}));
  return await zip.generateAsync({type:'blob',compression:'DEFLATE'});
 }
-export async function createExamPdf(project,version,figuresById=new Map()){
+export async function createExamPdf(project,version,figuresById=new Map(),originalHeader){
  const jsPDF=window.jspdf?.jsPDF;required(jsPDF,'Biblioteca PDF indisponível.');
+ required(originalHeader?.data&&Number.isFinite(originalHeader.ratio),'Não foi possível preservar o cabeçalho original no PDF.');
  const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
- const margin=14,top=34,bottom=283,gap=7,colWidth=(210-margin*2-gap)/2;let page=1,col=0,y=top;
- const header=()=>{doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(safe(project.title).slice(0,90),14,14);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(`Modelo ${version.id}   |   ${project.examValue} pontos   |   ${safe(project.teacher).slice(0,65)}`,14,21);doc.text('Aluno(a): __________________________________  Turma: __________',14,27);doc.setDrawColor(180);doc.line(14,29,196,29);};
- header();
- const move=(lines)=>{const needed=lines*4.15+3;if(y+needed>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}};
+ const margin=14,bottom=284,gap=7,colWidth=(210-margin*2-gap)/2;
+ const headerW=182,headerH=Math.min(53,Math.max(15,headerW*originalHeader.ratio));
+ const firstTop=12+headerH+12;
+ let page=1,col=0,y=firstTop,top=firstTop;
+ const drawHeader=()=>{
+  if(page===1){
+   doc.addImage(originalHeader.data,'PNG',14,10,headerW,headerH,undefined,'FAST');
+   doc.setFont('helvetica','bold');doc.setFontSize(11);
+   doc.text('MODELO '+version.id,196,headerH+15,{align:'right'});
+   doc.setDrawColor(180);doc.line(14,firstTop-4,196,firstTop-4);
+  }else{
+   doc.setFont('helvetica','bold');doc.setFontSize(10);
+   doc.text(safe(project.title).slice(0,65)+' — MODELO '+version.id,14,15);
+   doc.line(14,19,196,19);
+  }
+ };
+ const nextCol=()=>{
+  if(col===0){col=1;y=top;return;}
+  col=0;page++;doc.addPage();top=25;y=top;drawHeader();
+ };
+ drawHeader();
  for(let i=0;i<version.questions.length;i++){
   const q=version.questions[i];
   doc.setFont('helvetica','bold');doc.setFontSize(9);
-  const lines=doc.splitTextToSize(`${i+1}. ${q.text}`,colWidth-2);
-  move(lines.length+q.options.length*2+2);
-  doc.text(lines,margin+col*(colWidth+gap),y);y+=lines.length*4.15+2;
-  for(const figure of figuresById.get(q.questionId)||[]){
-   if(!/^data:image\/(?:png|jpe?g);base64,/i.test(figure))continue;
-   const dims=await sizeOfDataUrl(figure);
-   const w=colWidth-5,h=Math.min(65,w*(dims.h/dims.w));
-   if(y+h+3>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}
-   doc.addImage(figure,/^data:image\/png/i.test(figure)?'PNG':'JPEG',margin+col*(colWidth+gap),y,w,h);
+  const prompt=doc.splitTextToSize((i+1)+'. '+q.text,colWidth-2);
+  const optLines=q.options.map((option,a)=>doc.splitTextToSize(ALPHABET[a]+') '+option,colWidth-2));
+  const figures=(figuresById.get(q.questionId)||[]).filter(im=>/^data:image\/(?:png|jpe?g);base64,/i.test(im));
+  const dims=[];
+  for(const img of figures){
+   const size=await sizeOfDataUrl(img),w=colWidth-6,h=Math.min(58,w*(size.h/size.w));
+   dims.push({img,w,h});
+  }
+  const estimate=(prompt.length+optLines.reduce((n,lines)=>n+lines.length,0))*4.15+8+dims.reduce((n,x)=>n+x.h+3,0);
+  if(y+estimate>bottom && y>top+1)nextCol();
+  const xx=margin+col*(colWidth+gap);
+  doc.setFont('helvetica','bold');
+  if(y+prompt.length*4.15>bottom)nextCol();
+  doc.text(prompt,margin+col*(colWidth+gap),y);y+=prompt.length*4.15+2;
+  for(const {img,w,h} of dims){
+   if(y+h+3>bottom)nextCol();
+   doc.addImage(img,/^data:image\/png/i.test(img)?'PNG':'JPEG',margin+col*(colWidth+gap),y,w,h);
    y+=h+3;
   }
   doc.setFont('helvetica','normal');
-  for(let a=0;a<q.options.length;a++){
-   const opts=doc.splitTextToSize(`${ALPHABET[a]}) ${q.options[a]}`,colWidth-2);
-   if(y+opts.length*4.15>bottom){if(col===0){col=1;y=top;}else{col=0;page++;doc.addPage();header();y=top;}}
-   doc.text(opts,margin+col*(colWidth+gap),y);y+=opts.length*4.15+1;
-  }y+=3;
+  for(const opt of optLines){
+   if(y+opt.length*4.15+2>bottom)nextCol();
+   doc.text(opt,margin+col*(colWidth+gap),y);
+   y+=opt.length*4.15+1;
+  }
+  y+=4;
  }
  return doc.output('blob');
 }
@@ -228,6 +255,8 @@ async function process(){
   $('preview').hidden=false;$('preview').textContent=questions.slice(0,3).map((q,i)=>`${i+1}. ${q.text}\n${q.options.map((x,j)=>`${ALPHABET[j]}) ${x}`).join('\n')}\nResposta: ${ALPHABET[q.answer]}`).join('\n\n')+'\n\n(Prévia das três primeiras questões; confira o arquivo gerado.)';
   status('importStatus',`${parsed.questions.length} questões reconhecidas (${parsed.rejected} incompletas). Respostas lidas do gabarito respondido; modelo em branco carregado para receber QR Code.`, 'ok');
   const zip=new JSZip();
+  status('resultStatus','Preservando o cabeçalho da atividade original...');
+  const originalHeader=await captureOriginalHeader(file);
   for(let i=0;i<project.versions.length;i++){
    const version=project.versions[i];
    status('resultStatus',`Gerando provas editáveis e PDFs: ${i+1}/${project.versions.length}...`);
@@ -238,7 +267,7 @@ async function process(){
     : await preservePdfHeaderAsDocx(file,basic,version.id);
    zip.file(`Provas_DOCX/Prova_Modelo_${version.id}.docx`,output);
    // PDF da mesma paginação do DOCX, preservando o cabeçalho do modelo original.
-   zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await docxAsPdf(output,version.questions[0]?.text));
+   zip.file(`Provas_PDF/Prova_Modelo_${version.id}.pdf`,await createExamPdf(project,version,figuresById,originalHeader));
   }
   status('resultStatus','Gerando gabaritos QR compatíveis com o leitor óptico...');
   // Gabarito do professor, com layout enviado e QR distinto por versão.
@@ -247,7 +276,7 @@ async function process(){
   // Modelo óptico padrão para contingência e teste comparativo.
   zip.file('Gabaritos_QR_Reserva/Gabaritos_por_modelo_padrao.pdf',await makeGabaritosPdf(project,project.versions));
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
-  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: preserva o cabeçalho do arquivo original quando ele é DOCX e adiciona MODELO A, B, C... As questões continuam editáveis em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: gerado a partir do Word final, incluindo o cabeçalho e o logotipo do arquivo de origem. O PDF de impressão reproduz as páginas e usa imagens de alta resolução.\nGabaritos do modelo enviado: DOCX e PDF em layout de página fixo para preservar o cabeçalho e as marcações. Confira visualmente e teste com a câmera antes da aplicação.\nGabarito QR reserva: modelo óptico de segurança caso o modelo original não seja compatível.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
+  zip.file('LEIA_PRIMEIRO.txt','PROVAQR - Pacote da avaliação\n\nDOCX: preserva o cabeçalho do arquivo original quando ele é DOCX e adiciona MODELO A, B, C... As questões continuam editáveis em duas colunas. Confira paginação e figuras antes de imprimir.\nPDF: cabeçalho original reproduzido na primeira página, com questões e alternativas em texto nativo distribuídas em duas colunas.\nGabaritos do modelo enviado: DOCX e PDF em layout de página fixo para preservar o cabeçalho e as marcações. Confira visualmente e teste com a câmera antes da aplicação.\nGabarito QR reserva: modelo óptico de segurança caso o modelo original não seja compatível.\nprojeto_privado.json: inclui respostas, não publicar no GitHub.\n');
   localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
   const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${project.versions.length}_modelos.zip`;
