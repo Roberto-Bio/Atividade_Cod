@@ -1,4 +1,5 @@
 import {W,H,ALPHABET,CORNERS,CARD_MARKERS,ANSWER_RECT,layout,payload,escapeXml} from './core.js?v=4.1';
+import {PROJECT_ID,SIGNATURES,HEADER,QUESTION_IMAGES} from './imagens-prova20.js?v=5.5';
 
 const COLORS={ink:'#172b40',muted:'#526579',border:'#d9e2ea',teal:'#0e7490',pale:'#f4f8fa'};
 
@@ -23,93 +24,178 @@ function textWrap(c,str,maxWidth){
   }lines.push(line);}
   return lines;
 }
-function fittedText(c,text,maxWidth,maxSize=34,minSize=22){let size=maxSize;for(;size>minSize;size--){c.font=`bold ${size}px Arial`;if(c.measureText(text).width<=maxWidth)break;}c.font=`bold ${size}px Arial`;return size;}
-function questionMetrics(c,q,index){
-  c.font='bold 23px Arial';const title=textWrap(c,q.text,1014);
-  c.font='21px Arial';const opts=q.options.map((value,j)=>textWrap(c,`${ALPHABET[j]})  ${value}`,1014));
-  const height=title.length*31+opts.reduce((sum,lines)=>sum+lines.length*28+6,0)+34;
-  return{title,opts,height,index,q};
-}
-function header(c,project,version,page){
-  c.fillStyle=COLORS.ink;c.fillRect(0,0,W,13);
-  c.fillStyle=COLORS.teal;c.fillRect(111,73,8,88);
-  fittedText(c,project.title,980,35,25);
-  c.fillStyle=COLORS.ink;c.fillText(project.title,140,105);
-  c.fillStyle=COLORS.muted;c.font='21px Arial';
-  c.fillText(`${project.teacher||'Professor(a)'}   •   MODELO ${version.id}`,140,145);
-  c.fillStyle=COLORS.border;c.fillRect(80,173,1080,2);
-  c.fillStyle=COLORS.muted;c.font='19px Arial';
-  c.fillText(page===1?'Aluno(a): ___________________________________  Turma: __________  Data: ____/____/____':`Continuação da avaliação   •   Modelo ${version.id}`,82,206);
-  c.fillStyle=COLORS.muted;c.font='17px Arial';c.fillText('Assinale as respostas na área de marcação da última página.',82,240);
-}
-function questionBlock(c,item,y){
-  const {q,index,title,opts,height}=item;
-  c.fillStyle='#e9f4f7';roundRect(c,80,y-28,42,41,10);c.fill();
-  c.fillStyle=COLORS.teal;c.font='bold 20px Arial';c.textAlign='center';c.fillText(String(index+1),101,y);
-  c.textAlign='left';c.fillStyle=COLORS.ink;c.font='bold 23px Arial';
-  let pos=y;for(const line of title){c.fillText(line,140,pos);pos+=31;}
-  pos+=3;c.fillStyle='#34485a';c.font='21px Arial';
-  for(const lines of opts){for(const line of lines){c.fillText(line,140,pos);pos+=28;}pos+=6;}
-  c.fillStyle='#edf1f4';c.fillRect(140,y+height-38,1004,1);
-  return y+height;
-}
-function footer(c,page,pageTotal,version){c.fillStyle=COLORS.muted;c.font='16px Arial';c.textAlign='left';c.fillText(`ProvaQR  •  Modelo ${version.id}`,81,1716);c.textAlign='right';c.fillText(`${page} / ${pageTotal}`,1156,1716);c.textAlign='left';}
-function blackMarkers(c){c.fillStyle='#111111';for(const p of CORNERS)c.fillRect(p.x-21,p.y-21,42,42);}
-function answerSection(c,project,version,qr){
-  const R=ANSWER_RECT,l=layout(project.qCount,project.aCount);
-  c.fillStyle='#ffffff';c.strokeStyle='#b6c9d3';c.lineWidth=2;
-  roundRect(c,R.x,R.y,R.w,R.h,18);c.fill();c.stroke();
-  c.fillStyle=COLORS.teal;c.fillRect(R.x+1,R.y+1,8,115);
-  // Dar ao QR zona branca de respiro (quiet zone) em relação aos
-  // marcadores pretos e evitar interpolação borrada na impressão.
-  c.fillStyle='#ffffff';c.fillRect(R.x+81,R.y+9,170,160);
-  const previousSmoothing=c.imageSmoothingEnabled;c.imageSmoothingEnabled=false;
-  c.drawImage(qr,R.x+94,R.y+22,144,144);
-  c.imageSmoothingEnabled=previousSmoothing;
-  c.fillStyle=COLORS.ink;c.font='bold 31px Arial';c.fillText('QUADRO DE RESPOSTAS',R.x+265,R.y+56);
-  c.font='bold 24px Arial';c.fillText(`MODELO ${version.id}  |  ${project.qCount} questões`,R.x+265,R.y+96);
-  c.fillStyle=COLORS.muted;c.font='20px Arial';c.fillText('Pinte completamente apenas uma bolinha por questão.',R.x+265,R.y+132);
-  c.fillStyle=COLORS.border;c.fillRect(R.x+30,R.y+174,R.w-60,2);
-  c.textAlign='center';c.fillStyle=COLORS.ink;c.font='bold 19px Arial';
-  const columnGroups=l.columns===1?[l.cells]:[l.cells.filter(row=>row.col===0),l.cells.filter(row=>row.col===1)];
-  for(const group of columnGroups){if(!group.length)continue;const first=group[0];first.bubbles.forEach((p,i)=>c.fillText(ALPHABET[i],p.x,R.y+199));}
-  for(const row of l.cells){c.textAlign='right';c.fillStyle=COLORS.ink;c.font='bold 19px Arial';c.fillText(String(row.number).padStart(2,'0'),row.numX+20,row.y+6);
-    for(const bubble of row.bubbles){c.beginPath();c.arc(bubble.x,bubble.y,bubble.radius,0,2*Math.PI);c.lineWidth=2.7;c.strokeStyle='#111111';c.stroke();}
-  }
-  c.textAlign='left';
-  c.fillStyle=COLORS.muted;c.font='16px Arial';c.fillText('Aponte a câmera para este quadro inteiro: QR e quatro quadrados pretos.',R.x+76,R.y+R.h-18);
-  // Marcadores ópticos necessários para leitura das bolinhas em vídeo, sem foto.
-  c.fillStyle='#000000';
-  for(const p of CARD_MARKERS)c.fillRect(p.x-20,p.y-20,40,40);
-}
-/** The final sheet has questions in its top section and the 40% answer matrix at the foot. */
-export async function composeExam(project,version){
-  const qr=await loadImage(await qrDataUrl(payload(project,version.id)));
-  const tmp=newCanvas(),m=tmp.getContext('2d');
-  const items=version.questions.map((q,index)=>questionMetrics(m,q,index));
-  const lastStartY=286, lastEndY=ANSWER_RECT.y-48; // 602 px usable for text
-  let lastStart=items.length,lastH=0;
-  for(let k=items.length-1;k>=0;k--){if(lastH+items[k].height>lastEndY-lastStartY)break;lastH+=items[k].height;lastStart=k;}
-  // Extremely verbose individual item: avoid clipping, show the answer matrix on its own page.
-  const early=items.slice(0,lastStart),tail=items.slice(lastStart);
-  const groups=[],startY=285,normalBottom=1655;
-  let group=[],y=startY;
-  for(const item of early){if(group.length&&y+item.height>normalBottom){groups.push(group);group=[];y=startY;}group.push(item);y+=item.height;}
-  if(group.length)groups.push(group);
-  groups.push(tail); // always final page, even when zero items fit above the matrix
-  const pages=groups.map((group,i)=>{
-    const page=newCanvas(),c=page.getContext('2d'),isLast=i===groups.length-1;
-    header(c,project,version,i+1);
-    let position=startY;
-    for(const item of group)position=questionBlock(c,item,position);
-    if(isLast){answerSection(c,project,version,qr);}
-    footer(c,i+1,groups.length,version);
-    return page;
+// v5.5: impressão da avaliação em DUAS colunas. O cartão óptico é gerado
+// separadamente por gabaritos.js (2 cartões por A4 paisagem), como solicitado.
+// Nenhuma coordenada de marcação/correção do leitor foi alterada.
+const EXAM={
+  mx:65,
+  gap:35,
+  colWidth:(W-2*65-35)/2,
+  topFirst:300,
+  topOther:190,
+  bottom:1680,
+  qSize:22.5,
+  optSize:21.8,
+  lineQ:27.5,
+  lineOpt:26.5,
+  imageWidth:515,
+};
+const portraitW=W;
+const imageCache=new Map();
+function imgLoad(src){
+  if(!src)return Promise.resolve(null);
+  if(imageCache.has(src))return imageCache.get(src);
+  const value=new Promise((resolve,reject)=>{
+    const im=new Image();
+    im.onload=()=>resolve(im);
+    im.onerror=()=>reject(Error('Imagem da atividade não pôde ser carregada.'));
+    im.src=src;
   });
-  return {pages,lastStart,integrated:true,answerFraction:ANSWER_RECT.h/H};
+  imageCache.set(src,value);
+  return value;
 }
-// Kept for callers expecting the list of question pages.
-export function questionPages(project,version){throw Error('Use composeExam() para gerar a prova integrada.');}
+function approvedBank(project){
+  // Não aplicar imagens da prova escolar a atividades diferentes que tenham IDs q01...q20.
+  if(!project||project.id!==PROJECT_ID||!Array.isArray(project.questions))return false;
+  if(project.questions.length!==20)return false;
+  return project.questions.every(q=>SIGNATURES[q.id]===q.options?.[0]);
+}
+function fontSpec(size,bold){
+  return `${bold?'bold ':''}${size}px "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif`;
+}
+function breakLines(ctx,text,maxWidth,font){
+  ctx.font=font;
+  const lines=[];
+  for(const raw of String(text||'').split(/\n/)){
+    let line='';
+    for(const word of raw.split(/\s+/)){
+      if(!word)continue;
+      const tryText=line?line+' '+word:word;
+      if(line&&ctx.measureText(tryText).width>maxWidth){
+        lines.push(line);line=word;
+      }else line=tryText;
+    }
+    if(line)lines.push(line);
+  }
+  return lines.length?lines:[''];
+}
+function makeQuestion(item,index,img,ctx){
+  const max=EXAM.colWidth-20;
+  const opts=Array.isArray(item.options)?item.options:[];
+  // Numeração visual acompanha a ordem real de cada modelo embaralhado.
+  const label=String(index+1).padStart(2,'0')+'. ';
+  const qLines=breakLines(ctx,label+item.text,max,fontSpec(EXAM.qSize,true));
+  const altLines=opts.map((o,i)=>breakLines(ctx,`${ALPHABET[i]}) ${o}`,max-5,fontSpec(EXAM.optSize,false)));
+  const width=img?Math.min(EXAM.imageWidth,max):0;
+  const imageH=img?width*(img.naturalHeight||img.height)/(img.naturalWidth||img.width):0;
+  const height=(qLines.length*EXAM.lineQ)+10+
+      (imageH?imageH+12:0)+
+      altLines.reduce((h,ls)=>h+ls.length*EXAM.lineOpt+3,0)+20;
+  return{item,index,label,qLines,altLines,image:img,imageH,imageW:width,height};
+}
+function examHeader(ctx,project,version,page,index,total,headerImage,approved){
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#263b4f';
+  if(page===0){
+    if(approved&&headerImage){
+      // Identidade visual original, igual à utilizada no documento aprovado.
+      const pw=1100,ph=pw*(headerImage.naturalHeight||headerImage.height)/(headerImage.naturalWidth||headerImage.width);
+      ctx.drawImage(headerImage,(W-pw)/2,35,pw,ph);
+    }
+    if(!approved){
+      ctx.textAlign='center';ctx.fillStyle='#152b42';
+      ctx.font=fontSpec(32,true);
+      ctx.fillText(String(project.title||'AVALIAÇÃO').slice(0,80),W/2,140);
+      ctx.font=fontSpec(23,false);ctx.fillText(project.teacher||'',W/2,184);
+    }
+    ctx.textAlign='center';ctx.fillStyle='#152b42';
+    ctx.font=fontSpec(25,true);
+    if(approved)ctx.fillText('ATIVIDADE COMPLEMENTAR DA APRENDIZAGEM DE CIÊNCIAS',W/2,226);
+    ctx.font=fontSpec(21,false);
+    ctx.fillText(`MODELO ${version.id}  •  ${project.qCount||version.questions.length} QUESTÕES  •  A, B, C, D`,W/2,263);
+  }else{
+    ctx.textAlign='left';ctx.font=fontSpec(23,true);
+    ctx.fillText(approved?'CENTRO DE EDUCAÇÃO MUNICIPAL LUIZ MIRANDA DE OLIVEIRA':String(project.teacher||project.title||'AVALIAÇÃO').slice(0,75),EXAM.mx,100);
+    ctx.font=fontSpec(21,false);
+    ctx.fillText(`CONTINUAÇÃO  •  MODELO ${version.id}  •  ${project.title||'Ciências'}`,EXAM.mx,140);
+  }
+  ctx.fillStyle='#3a4855';ctx.fillRect(EXAM.mx,page===0?284:160,W-2*EXAM.mx,2);
+  const fx=(W-EXAM.gap)/2;
+  ctx.fillStyle='#cbd4df';ctx.fillRect(fx, page===0?EXAM.topFirst-2:EXAM.topOther-2,1,EXAM.bottom-(page===0?EXAM.topFirst:EXAM.topOther));
+  ctx.textAlign='left';ctx.font=fontSpec(18,false);ctx.fillStyle='#657484';
+  ctx.fillText(`ProvaQR  •  Modelo ${version.id}  •  Folha ${page+1}/${total}`,EXAM.mx,1712);
+  ctx.textAlign='right';ctx.fillText('Marque as respostas no gabarito com QR Code correspondente.',W-EXAM.mx,1712);
+  ctx.textAlign='left';
+}
+function renderQuestion(ctx,q,x,y){
+  const mx=x+8;
+  ctx.fillStyle='#172f45';ctx.font=fontSpec(EXAM.qSize,true);
+  for(const text of q.qLines){ctx.fillText(text,mx,y+EXAM.lineQ);y+=EXAM.lineQ;}
+  y+=10;
+  if(q.image){
+    ctx.drawImage(q.image,mx+Math.max(0,(EXAM.colWidth-q.imageW-15)/2),y,q.imageW,q.imageH);
+    y+=q.imageH+12;
+  }
+  ctx.fillStyle='#25384b';ctx.font=fontSpec(EXAM.optSize,false);
+  for(const lines of q.altLines){
+    for(const t of lines){ctx.fillText(t,mx+3,y+EXAM.lineOpt);y+=EXAM.lineOpt;}
+    y+=3;
+  }
+  y+=9;
+  ctx.fillStyle='#dde4eb';ctx.fillRect(mx,y,EXAM.colWidth-22,1);
+  return y+11;
+}
+function packByTwoCols(blocks){
+  const groups=[];
+  let k=0;
+  while(k<blocks.length){
+    const start=k;
+    const cap=EXAM.bottom-(groups.length===0?EXAM.topFirst:EXAM.topOther);
+    const cols=[[],[]];
+    const heights=[0,0];
+    for(let col=0;col<2&&k<blocks.length;col++){
+      while(k<blocks.length&&heights[col]+blocks[k].height<=cap){
+        cols[col].push(blocks[k]);
+        heights[col]+=blocks[k].height;
+        k++;
+      }
+    }
+    if(k===start)throw Error(`A questão ${blocks[k].index+1} não cabe em uma coluna. Reduza o texto ou a figura dessa questão.`);
+    groups.push(cols);
+  }
+  return groups;
+}
+
+/**
+ * Retorna as páginas da prova com duas colunas, figuras do DOCX aprovado e
+ * layout homogêneo para PDF e Word. Cartões QR são emitidos separadamente,
+ * dois por A4 horizontal, em gabaritos.js, preservando o leitor óptico.
+ */
+export async function composeExam(project,version){
+  if(!version?.questions?.length)throw Error('Este modelo está sem questões.');
+  const approved=approvedBank(project);
+  const ids=version.questions.map(q=>q.questionId||q.id);
+  const srcs=ids.map(id=>approved?(QUESTION_IMAGES[id]||null):null);
+  const [headerImg,...images]=await Promise.all([imgLoad(HEADER),...srcs.map(imgLoad)]);
+  const tmp=newCanvas(),ctx=tmp.getContext('2d');
+  const blocks=version.questions.map((q,i)=>makeQuestion(q,i,images[i],ctx));
+  const groups=packByTwoCols(blocks);
+  const pages=groups.map((cols,p)=>{
+    const canvas=newCanvas(),c=canvas.getContext('2d');
+    examHeader(c,project,version,p,0,groups.length,headerImg,approved);
+    const startY=(p===0?EXAM.topFirst:EXAM.topOther);
+    for(let col=0;col<2;col++){
+      let y=startY;
+      const x=EXAM.mx+col*(EXAM.colWidth+EXAM.gap);
+      for(const block of cols[col])y=renderQuestion(c,block,x,y);
+    }
+    return canvas;
+  });
+  return{pages,columns:2,integrated:false,answerCards:'gabaritos.js',withApprovedImages:approved,
+    questionCount:version.questions.length,pagesPerExam:pages.length};
+}
+export function questionPages(){throw Error('Use composeExam().');}
+
 function paragraph(s,bold=false){const size=bold?24:21;return `<w:p><w:pPr><w:spacing w:after="${bold?95:65}"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="${size}"/>${bold?'<w:b/>':''}</w:rPr><w:t xml:space="preserve">${escapeXml(s)}</w:t></w:r></w:p>`;}
 function imageParagraph(rId,docPr){
   const w=10980*635,h=15525*635;

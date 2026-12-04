@@ -13,12 +13,12 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script type="module" src="app.js?v=5.4.1"></script>
+ <script type="module" src="app.js?v=5.5"></script>
 </head>
 <body>
 <header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">Versão 5.4.1 · banco corrigido</span><span>PC + Android</span></div></div></header>
 <main class="container">
- <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima uma prova com QR Code e quadro de respostas nos 40% inferiores da última página. No Android, a câmera lê o QR Code e reconhece as bolinhas ao vivo, sem fotografar nem digitar as alternativas.</p></div></div>
+ <div class="intro"><div><h1>Avaliações impressas, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima a avaliação em duas colunas. Os gabaritos com QR Code são gerados à parte, duas vias por folha A4 horizontal. No Android, a câmera lê o QR e as respostas assinaladas.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
  <section id="criar" class="panel active">
   <div class="layout-main">
@@ -31,7 +31,7 @@
      <label>Quantidade de versões<input id="vCount" type="number" min="1" max="100" value="4"/></label>
      <label>Valor da prova (pontos)<input id="examValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal"/></label>
      <label>Distribuição<select id="distribution"><option value="number">Número determinado de modelos</option><option value="individual">Uma versão por aluno</option></select></label>
-    </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica a prova. O aplicativo também lê visualmente as bolinhas marcadas no cartão de 40%, usando a câmera aberta e sem salvar fotografia.</p></div>
+    </div><label class="inline-check"><input id="shuffleChoices" type="checkbox"/> Embaralhar também alternativas (opcional)</label><p class="help">O QR Code identifica o modelo no gabarito avulso. O leitor identifica as bolinhas automaticamente, sem salvar fotografia.</p></div>
     <div class="card"><div class="section-header"><h2>Banco de questões</h2><span class="count" id="questionCount">0 questões</span></div>
      <div class="tools"><button id="addQuestion" class="btn secondary">+ Nova questão</button><button id="loadExample" class="btn secondary">Carregar demonstração (6 questões)</button><label class="btn secondary file-btn">Importar DOCX / PDF / TXT<input id="uploadQuestions" type="file" accept=".docx,.pdf,.txt" hidden/></label><label class="btn primary file-btn">Carregar projeto de 20 questões (.json)<input id="importCreateProject" type="file" accept=".json" hidden/></label></div>
      <p class="help">Para abrir sua atividade completa com gabarito certo, selecione o arquivo JSON privado. A importação DOCX/PDF/TXT substitui o banco anterior e exige conferir as respostas. <b>Nunca publique o JSON privado no GitHub.</b></p>
@@ -40,7 +40,7 @@
     </div>
     <button id="generate" class="btn primary wide">Gerar as versões da atividade</button>
    </div>
-   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os arquivos PDF ou Word e imprima a atividade completa.</li><li>O aluno assinala as bolinhas nos <b>40% inferiores da última página da própria prova</b>.</li><li>Importe o projeto privado no Android e enquadre somente o cartão inferior: QR Code e bolinhas serão lidos juntos.</li></ol><div class="note"><b>Sem folha avulsa.</b><p>O cartão ocupa 40% da última folha A4. O sistema lê o visor da câmera, sem fotografar nem gravar; as bolinhas são identificadas automaticamente e as dúvidas podem ser conferidas.</p></div></aside>
+   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os PDFs ou Word em duas colunas, preservando as figuras da atividade ilustrada de 20 questões.</li><li>Imprima os gabaritos com QR Code, duas vias por folha A4 horizontal, e entregue uma via para cada aluno.</li><li>Importe o projeto privado no Android e enquadre somente o gabarito com QR: o código e as bolinhas serão lidos juntos.</li></ol><div class="note"><b>Gabarito independente da prova.</b><p>A prova sai em duas colunas. O gabarito avulso segue o modelo da escola e mantém o QR e as quatro marcas para leitura automática pela câmera.</p></div></aside>
   </div>
  </section>
  <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada modelo mantém seu QR Code e suas quatro marcas de leitura. Baixe também os gabaritos avulsos, dois por folha A4 horizontal, seguindo o modelo da escola.</p></div><span class="pill" id="versionsCount">0 versões</span></div>
@@ -50,8 +50,8 @@
      <div>
        <div class="card qr-scan-card">
          <label class="grade-value-field">Valor da prova (pontos)<input id="scanExamValue" type="number" min="0.1" max="100" step="any" value="10" inputmode="decimal" aria-label="Valor máximo da avaliação"/><span class="help">Ex.: 5, 8, 10 ou 20 pontos. Pode alterar sem reimprimir as provas.</span></label>
-         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v5.0</small></h2><span class="count">QR + bolinhas</span></div>
-         <p class="sub">Enquadre <b>o quadro de respostas inteiro (40% da A4)</b>, incluindo o QR e os quatro quadradinhos pretos. A câmera identifica o modelo e lê todas as alternativas pelo visor da câmera — <b>sem fotografar nem gravar</b>.</p>
+         <div class="section-header"><h2>Corrigir automaticamente <small style="font-size:12px;color:#4f7186;font-weight:600">v5.5</small></h2><span class="count">QR + bolinhas</span></div>
+         <p class="sub">Enquadre <b>o gabarito de respostas inteiro</b>, incluindo o QR e os quatro quadradinhos pretos. A câmera identifica o modelo e lê todas as alternativas pelo visor da câmera — <b>sem fotografar nem gravar</b>.</p>
          <button id="startQrCamera" class="btn primary wide" type="button">📷 Iniciar correção automática</button>
          <div id="qrCameraBox" class="qr-camera" hidden>
             <video id="qrVideo" autoplay playsinline muted></video><div class="qr-target" aria-hidden="true"></div>
@@ -62,7 +62,7 @@
             
             <label class="btn secondary file-btn">Importar gabaritos (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
          </div>
-         <div id="qrReaderInfo" class="help" aria-live="polite">Aguardando a câmera.</div><div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o cartão inferior inteiro; não precisa fotografar nem digitar as respostas.</div>
+         <div id="qrReaderInfo" class="help" aria-live="polite">Aguardando a câmera.</div><div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o gabarito completo; não precisa fotografar nem digitar as respostas.</div>
          <details class="qr-manual"><summary>Diagnóstico do leitor QR (sem imprimir nem fotografar)</summary><p class="help">Testa se este celular consegue decodificar um QR gerado pelo próprio ProvaQR. Não altera avaliações.</p><button type="button" id="testQrEngine" class="btn secondary">Testar leitor QR do celular</button><div id="qrEngineResult" class="help" aria-live="polite"></div></details>
          <details class="qr-manual">
            <summary>Leitura automática indisponível? Correção manual de emergência</summary>
