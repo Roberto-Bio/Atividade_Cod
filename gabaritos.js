@@ -48,7 +48,7 @@ export function drawReadableCard(c,project,version,qr){
   c.fillStyle='#fff';c.fillRect(0,0,R.w,R.h);
   c.save();c.translate(-R.x,-R.y);
   c.fillStyle='#fff';c.strokeStyle='#404040';c.lineWidth=2;
-  roundRect(c,R.x+3,R.y+3,R.w-6,R.h-6,13);c.stroke();
+  c.strokeRect(R.x+3,R.y+3,R.w-6,R.h-6);
   // Respiro branco intencional: isolamos o QR das marcas óticas.
   c.fillStyle='#fff';c.fillRect(R.x+80,R.y+10,175,170);
   const smoothing=c.imageSmoothingEnabled;c.imageSmoothingEnabled=false;
@@ -90,7 +90,7 @@ export function drawGabaritoHalf(c,side,project,version,qr){
   c.save();c.textBaseline='alphabetic';c.textAlign='left';
   c.fillStyle='#fff';c.fillRect(x,0,GABARITO_PAGE.halfWidth,GABARITO_PAGE.height);
   c.strokeStyle='#434343';c.lineWidth=3;
-  roundRect(c,x+34,42,1432,239,20);c.stroke();
+  c.strokeRect(x+34,42,1432,239);
   c.fillStyle='#111';c.font='bold 40px Arial';c.textAlign='center';
   c.fillText('CENTRO DE EDUCAÇÃO MUNICIPAL',center,82);
   c.fillText('LUIZ MIRANDA DE OLIVEIRA',center,122);
@@ -164,4 +164,13 @@ export async function makeGabaritosPdf(project,versions=project.versions,onProgr
     onProgress(Math.min((i+1)*2,versions.length),versions.length);
   }
   return pdf.output('blob');
+}
+
+
+/** Uma via em A4 retrato, mesmo desenho óptico e QR do PDF oficial em lote. */
+export async function renderGabaritoSingleCanvas(project,version){
+ const page=createCanvas(GABARITO_PAGE.halfWidth,GABARITO_PAGE.height);
+ const qr=await loadImage(await qrDataUrl(payload(project,version.id)));
+ drawGabaritoHalf(page.getContext('2d'),0,project,version,qr);
+ return page;
 }
