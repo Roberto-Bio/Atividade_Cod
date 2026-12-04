@@ -198,11 +198,12 @@ async function decodeQrFromCard(frame,foundMarkers,detector){
   if(!foundMarkers)return null;
   const map=homography(CARD_MARKERS,foundMarkers);
   const R=ANSWER_RECT;
+  // Abranger inteiramente QR compacto e sua zona branca, inclusive borda inferior.
   const bounds=[
-    {x:R.x+56,y:R.y+11},
-    {x:R.x+258,y:R.y+11},
-    {x:R.x+258,y:R.y+177},
-    {x:R.x+56,y:R.y+177}
+    {x:R.x+59,y:R.y+0},
+    {x:R.x+276,y:R.y+0},
+    {x:R.x+276,y:R.y+212},
+    {x:R.x+59,y:R.y+212}
   ].map(p=>projectPoint(map,p.x,p.y));
   const minX=Math.max(0,Math.floor(Math.min(...bounds.map(p=>p.x))-12));
   const minY=Math.max(0,Math.floor(Math.min(...bounds.map(p=>p.y))-12));
@@ -211,7 +212,7 @@ async function decodeQrFromCard(frame,foundMarkers,detector){
   const width=maxX-minX,height=maxY-minY;
   if(width<32||height<32)return null;
   const crop=document.createElement('canvas');
-  const magnification=Math.min(3,Math.max(1,420/Math.max(width,height)));
+  const magnification=Math.min(5,Math.max(1,520/Math.max(width,height)));
   crop.width=Math.max(80,Math.round(width*magnification));
   crop.height=Math.max(80,Math.round(height*magnification));
   crop.getContext('2d',{willReadFrequently:true}).drawImage(frame,minX,minY,width,height,0,0,crop.width,crop.height);
