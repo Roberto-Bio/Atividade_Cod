@@ -7,11 +7,48 @@ import {prepareEducatorHeader} from './educador-cabecalho.js?v=6.9.2';
 import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.9';
 import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.8.1';
 
+import {initializeCloudClient} from './cloud-sync.js?v=5.2';
+import {registerProject,syncProjects,projectSaveStatus} from './project-store.js?v=1';
+
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
 const slug = s=>safe(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').slice(0,45);
 let zipReady=null;
 let importState=null;
+let cloudClient=null;
+let lastSavedProject=null;
+
+async function teacherAccount(){
+ try{
+  cloudClient ||= initializeCloudClient();
+  if(!cloudClient)return null;
+  const {data,error}=await cloudClient.auth.getSession();
+  if(error)throw error;
+  return data.session?.user?.id||null;
+ }catch(error){console.error(error);return null;}
+}
+
+async function sendProjects(owner){
+ if(!owner||!cloudClient||!navigator.onLine)return null;
+ try{return await syncProjects(cloudClient,owner);}
+ catch(error){console.error('Sincronização de avaliações',error);return null;}
+}
+
+async function retryProjects(){
+ const owner=await teacherAccount();
+ const saved=lastSavedProject;
+ if(!owner)return;
+ const records=await sendProjects(owner);
+ if(records&&saved?.owner===owner&&saved===lastSavedProject){
+  $('projectSaveStatus').textContent=records.some(row=>row.project.id===saved.id&&!row.pending)
+   ? projectSaveStatus('cloud')
+   : 'A conta já tem três avaliações mais recentes. O JSON deste lote está no ZIP.';
+ }
+}
+
+window.addEventListener('online',()=>void retryProjects());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void retryProjects();});
+void retryProjects();
 function status(id,message,kind=''){const el=$(id);el.textContent=message;el.className='status '+kind;}
 function required(condition,message){if(!condition)throw Error(message);}
 function saveBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
@@ -315,10 +352,15 @@ async function process(){
   if(templateFile)zip.file('MODELO_RECEBIDO_PARA_REFERENCIA/'+templateFile.name,templateFile);
   zip.file('projeto_privado.json',JSON.stringify(project,null,2));
   zip.file('LEIA_PRIMEIRO.txt','PROVAQR - LOTE PARA IMPRESSAO\\n\\n01_ATIVIDADES: UM DOCX editavel e UM PDF contendo '+totalCopies+' atividades em ordem misturada.\\n02_GABARITOS: UM DOCX e UM PDF com a MESMA ordem de modelos e quantidade. Duas vias de gabarito por A4 horizontal.\\nA ordem da sequencia impressa esta em ORDEM_PRIVADA_DA_IMPRESSAO.txt, arquivo de controle docente.\\nNUNCA altere a ordem das folhas. O gabarito da posicao 1 corresponde a prova 1, e assim sucessivamente.\\nprojeto_privado.json: contem as respostas; nao publicar.\\n');
-  localStorage.setItem('pqr_project_v1',JSON.stringify(project));
   zipReady=await zip.generateAsync({type:'blob',compression:'DEFLATE'});
   const name=`ProvaQR_${slug(project.title)||'avaliacao'}_${totalCopies}_atividades.zip`;
+  const owner=await teacherAccount();
+  let saved=owner?'pending':'local';
+  try{registerProject(project,owner);lastSavedProject={owner,id:project.id};}
+  catch(error){console.error(error);saved='backup';lastSavedProject=null;}
   saveBlob(zipReady,name);$('downloadAgain').disabled=false;
+  $('projectSaveStatus').textContent=projectSaveStatus(saved);
+  if(saved==='pending')void retryProjects();
   status('resultStatus',`Pronto: ${totalCopies} atividades e ${totalCopies} gabaritos, em dois arquivos únicos DOCX/PDF para cada tipo. Distribuição: ${distribution}. ZIP baixado. Sequência de impressão compartilhada entre provas e gabaritos.`, 'ok');
  }catch(error){console.error(error);status('resultStatus',error.message||'Falha ao processar.', 'error');}
  finally{button.disabled=false;}

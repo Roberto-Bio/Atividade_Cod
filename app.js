@@ -1,14 +1,16 @@
-import{ALPHABET,makeId,generateVersions,parseQuestions,parsePayload,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=5.0';
+import{ALPHABET,makeId,generateVersions,parseQuestions,csvEscape,normalizeExamValue,calculateGrade,CARD_MARKERS,ANSWER_RECT}from './core.js?v=5.0';
 import{waitForScripts,makePdf,makeDocx,makeBatch,downloadBlob}from './exporters.js?v=5.5';
 import{makeGabaritosPdf}from './gabaritos.js?v=5.4';
 import{normalizeAnswer,applyAnswerKey,countValidAnswers}from './gabarito-auto.js?v=5.5.1';
 import{detectCardMarkers,readCardAnswers,mergeCardReadings,qrInsideCard,homography,projectPoint}from './scanner.js?v=5.3';
 import{isCloudConfigured,initializeCloudClient,ensureGradeIds,newGradeId,mergeResults,getCloudRows,sendCloudRows}from './cloud-sync.js?v=5.2';
+import{readProjects,registerProject,syncProjects,resolveProjectQr,projectSaveStatus}from './project-store.js?v=1';
 const $=id=>document.getElementById(id);
 const dataKey='pqr_project_v1',gradeKey='pqr_grades_v1';
-let project=JSON.parse(localStorage.getItem(dataKey)||'null')||{id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
 let grades=JSON.parse(localStorage.getItem(gradeKey)||'[]');
 const cloudDeletedKey='pqr_deleted_grades_v1',cloudOwnerKey='pqr_cloud_owner_v1';
+let project=newDraft();
+let draftOwner;
 let deletedGrades=JSON.parse(localStorage.getItem(cloudDeletedKey)||'[]');
 let cloudClient=null,cloudUser=null,cloudBusy=false,cloudRerun=false,cloudTimer=null;
 // Preserve an incoming Supabase recovery callback until the auth client has read it.
@@ -22,7 +24,96 @@ if(cleanId.changed)localStorage.setItem(gradeKey,JSON.stringify(grades));
 let qrCamera={stream:null,active:false,frame:null,lastAttempt:0,detector:null,busy:false,lastSignature:'',stableCount:0,qrMatch:null,qrSeenAt:0,frameIndex:0,attempts:0,framesRead:0,libraryStatus:'',engineError:'',readings:[],lastReadAt:0};
 let entry={version:null,answers:[],uncertain:[],statuses:[],source:null};
 function fmtPoint(n){return Number(n).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:2});}
-function persist(){localStorage.setItem(dataKey,JSON.stringify(project))}
+function newDraft(){
+  return {id:makeId(),title:'Avaliação integrada de Ciências — 9º ano',teacher:'Professor José Roberto Amorim — Biólogo',qCount:20,aCount:4,vCount:4,examValue:10,shuffleChoices:false,questions:[],versions:[]};
+}
+function readDraft(key){
+  try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}
+}
+function persist(){
+  const draft={...project};
+  delete draft.versions;
+  localStorage.setItem(dataKey+':'+(draftOwner||'local'),JSON.stringify(draft));
+}
+function restoreProjectLibrary(){
+  const owner=cloudUser?.id||null;
+  if(draftOwner!==owner){
+    draftOwner=owner;
+    project=readDraft(dataKey+':'+(owner||'local'))||newDraft();
+    const legacy=localStorage.getItem(cloudOwnerKey);
+    const previous=legacy===owner?readDraft(dataKey):null;
+    if(previous){
+      project=previous;
+      try{
+        // A avaliação anterior é mais antiga do que os novos lotes.
+        registerProject(previous,owner,'1970-01-01T00:00:00.000Z');
+        persist();
+        localStorage.removeItem(dataKey);
+      }catch(error){console.error(error);}
+    }
+  }
+  project.versions=readProjects(owner).find(row=>row.project.id===project.id)?.project.versions||[];
+  reflect();
+  renderCorrectionProjects();
+}
+function registerForCorrection(value){
+  try{registerProject(value,cloudRecoveryActive?null:cloudUser?.id||null);}
+  catch(error){console.error(error);return 'backup';}
+  renderCorrectionProjects();
+  if(cloudUser&&!cloudRecoveryActive){void refreshProjectLibrary(true);return 'pending';}
+  return 'local';
+}
+let projectSync=null,lastProjectSync=0;
+async function refreshProjectLibrary(force=false){
+  const owner=cloudUser?.id;
+  if(!owner||!cloudClient||cloudRecoveryActive)return;
+  if(navigator.onLine===false){
+    $('projectCloudStatus').textContent='Sem internet. Usando as avaliações da conta salvas neste navegador.';
+    return;
+  }
+  if(projectSync){
+    if(projectSync.owner===owner){
+      await projectSync.task;
+      if(force)return refreshProjectLibrary(true);
+      return;
+    }
+    await projectSync.task;
+    if(cloudUser?.id!==owner)return;
+  }
+  if(!force&&Date.now()-lastProjectSync<15000)return;
+  lastProjectSync=Date.now();
+  const task=(async()=>{
+    try{
+      await syncProjects(cloudClient,owner);
+      if(cloudUser?.id===owner){
+        $('projectCloudStatus').textContent='Avaliações sincronizadas com a conta do professor.';
+        renderCorrectionProjects();
+      }
+    }catch(error){
+      console.error('Sincronização de avaliações',error);
+      if(cloudUser?.id===owner)$('projectCloudStatus').textContent='A sincronização de avaliações está indisponível. As avaliações salvas neste navegador continuam acessíveis.';
+    }
+  })();
+  projectSync={owner,task};
+  await task;
+  if(projectSync?.task===task)projectSync=null;
+}
+function renderCorrectionProjects(){
+  const select=$('scanProject'),previous=select.value;
+  const records=readProjects(cloudUser?.id);
+  select.replaceChildren(...records.map(({project:item})=>new Option(item.title,item.id)));
+  if(records.some(record=>record.project.id===previous))select.value=previous;
+  renderCorrectionVersions();
+}
+function renderCorrectionVersions(){
+  const selected=readProjects(cloudUser?.id).find(row=>row.project.id===$('scanProject').value)?.project;
+  if(!entry.version&&selected)$('scanExamValue').value=normalizeExamValue(selected);
+  $('scanVersion').replaceChildren(...(selected?.versions||[]).map(version=>new Option(`Modelo ${version.id}`,version.id)));
+}
+$('scanProject').addEventListener('change',renderCorrectionVersions);
+window.addEventListener('storage',event=>{
+  if(event.key?.startsWith('pqr_projects_v1:'))renderCorrectionProjects();
+});
 function persistGrades(){localStorage.setItem(gradeKey,JSON.stringify(grades))}
 function persistDeleted(){localStorage.setItem(cloudDeletedKey,JSON.stringify(deletedGrades))}
 function escapeHTML(s){return String(s||'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))}
@@ -33,9 +124,39 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>setT
 function syncSettings(){project.title=$('examTitle').value.trim()||'Avaliação sem título';project.teacher=$('teacher').value.trim();project.qCount=Number($('qCount').value);project.aCount=Number($('aCount').value);project.vCount=Number($('vCount').value);project.examValue=normalizeExamValue({examValue:$('examValue').value});project.shuffleChoices=$('shuffleChoices').checked;}
 function reflect(){project.examValue=normalizeExamValue(project);$('examTitle').value=project.title||'';$('teacher').value=project.teacher||'';$('qCount').value=project.qCount||20;$('aCount').value=project.aCount||4;$('vCount').value=project.vCount||4;$('examValue').value=project.examValue;$('scanExamValue').value=project.examValue;$('shuffleChoices').checked=Boolean(project.shuffleChoices);renderQuestions();renderVersions();renderGrades();if(entry.version)updateGradePreview()}
 for(const id of ['examTitle','teacher','qCount','aCount','vCount','shuffleChoices'])$(id).addEventListener('change',()=>{syncSettings();persist();if(id==='aCount')renderQuestions()});
-function saveExamValue(field){const num=Number($(field).value);if(!Number.isFinite(num)||num<=0||num>100){notify('Informe um valor maior que 0 e de até 100 pontos.');$(field).value=fmtPoint(normalizeExamValue(project)).replace(',','.');return;}project.examValue=num;$('examValue').value=num;$('scanExamValue').value=num;persist();if(entry.version)updateGradePreview();}
-$('examValue').addEventListener('change',()=>saveExamValue('examValue'));
-$('scanExamValue').addEventListener('change',()=>saveExamValue('scanExamValue'));
+function saveExamValue(){
+  const field=$('examValue'),num=Number(field.value);
+  if(!Number.isFinite(num)||num<=0||num>100){
+    notify('Informe um valor maior que 0 e de até 100 pontos.');
+    field.value=normalizeExamValue(project);
+    return;
+  }
+  project.examValue=num;
+  persist();
+  const stored=readProjects(cloudUser?.id).find(row=>row.project.id===project.id)?.project;
+  if(stored)registerForCorrection({...stored,examValue:num});
+  if(entry.project?.id===project.id){
+    entry.project.examValue=num;
+    $('scanExamValue').value=num;
+    updateGradePreview();
+  }
+}
+$('examValue').addEventListener('change',saveExamValue);
+$('scanExamValue').addEventListener('change',()=>{
+  const stored=entry.project||readProjects(cloudUser?.id).find(row=>row.project.id===$('scanProject').value)?.project;
+  if(!stored)return;
+  const active={...stored};
+  const num=Number($('scanExamValue').value);
+  if(!Number.isFinite(num)||num<=0||num>100){
+    $('scanExamValue').value=normalizeExamValue(active);
+    notify('Informe um valor maior que 0 e de até 100 pontos.');
+    return;
+  }
+  active.examValue=num;
+  if(active.id===project.id){project.examValue=num;$('examValue').value=num;persist();}
+  registerForCorrection(active);
+  if(entry.version){entry.project=active;updateGradePreview();}
+});
 function renderQuestions(){
  const list=$('questionList');
  $('questionCount').textContent=`${project.questions.length} questões`;
@@ -81,8 +202,8 @@ function replaceQuestionBank(qs){
 }
 $('parseText').addEventListener('click',()=>{syncSettings();const qs=parseQuestions($('pasteQuestions').value,project.aCount);if(!qs.length){notify('Não foram identificadas questões com alternativas. Use linhas “1. Texto”, “A) ...”, “B) ...”.');return;}replaceQuestionBank(qs)});
 $('uploadQuestions').addEventListener('change',handle(async e=>{const file=e.target.files[0];if(!file)return;let text='';if(/\.txt$/i.test(file.name))text=await file.text();else if(/\.docx$/i.test(file.name)){if(!window.mammoth)throw Error('Leitor de DOCX não carregado');const a=await window.mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});text=a.value;}else if(/\.pdf$/i.test(file.name)){if(!window.pdfjsLib)throw Error('Leitor de PDF não carregado');window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const d=await window.pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;for(let i=1;i<=d.numPages;i++){const page=await d.getPage(i),c=await page.getTextContent();const width=page.view[2]-page.view[0];const items=c.items.filter(x=>x.str?.trim()).map(x=>({s:x.str,x:x.transform[4],y:x.transform[5]}));const right=items.filter(x=>x.x>width*.53).length,left=items.filter(x=>x.x<width*.46).length;const groups=right>12&&left>12?[items.filter(x=>x.x<width*.52),items.filter(x=>x.x>=width*.52)]:[items];for(const group of groups){group.sort((a,b)=>Math.abs(a.y-b.y)>2?b.y-a.y:a.x-b.x);let previous=null;for(const item of group){if(previous!==null&&Math.abs(item.y-previous)>2)text+='\n';else if(previous!==null)text+=' ';text+=item.s;previous=item.y;}text+='\n';}}}const qs=parseQuestions(text,project.aCount);if(!qs.length){$('pasteQuestions').value=text;throw Error('Não encontrei alternativas A), B), C). O texto foi colocado na área de colagem para revisão.');}replaceQuestionBank(qs);e.target.value='';}));
-$('generate').addEventListener('click',handle(async()=>{syncSettings();const missing=project.questions.filter(q=>normalizeAnswer(q.answer,project.aCount)<0).length;if(missing)throw Error(`Faltam ${missing} respostas corretas. Carregue o projeto privado (.json) para preenchê-las automaticamente; nunca assuma a letra A.`);if($('distribution').value==='individual'&&project.vCount<2)throw Error('Informe a quantidade de versões desejadas.');project.versions=generateVersions(project);persist();renderVersions();setTab('versoes');notify(`Geradas ${project.versions.length} versões. Gabaritos mantidos no projeto privado.`)}));
-function renderVersions(){const list=$('versionList');$('versionsCount').textContent=`${project.versions?.length||0} modelos`;list.innerHTML='';if(!project.versions?.length){list.classList.add('empty');list.textContent='Gere uma avaliação para visualizar suas versões.';return;}list.classList.remove('empty');for(const v of project.versions){const box=document.createElement('div');box.className='version-card';box.innerHTML=`<h3>Modelo ${escapeHTML(v.id)}</h3><small>${v.questions.length} questões · ${ALPHABET[project.aCount-1]} é a última alternativa</small><div class="tools"><button class="btn secondary" data-pdf="${v.id}">PDF 2 colunas</button><button class="btn secondary" data-docx="${v.id}">Word 2 colunas</button><button class="btn secondary" data-gabarito="${v.id}">Gabarito PDF</button></div>`;list.append(box);}const select=$('scanVersion');select.innerHTML=project.versions.map(v=>`<option value="${escapeHTML(v.id)}">Modelo ${escapeHTML(v.id)}</option>`).join('');}
+$('generate').addEventListener('click',handle(async()=>{await cloudSessionReady;syncSettings();const missing=project.questions.filter(q=>normalizeAnswer(q.answer,project.aCount)<0).length;if(missing)throw Error(`Faltam ${missing} respostas corretas. Carregue o projeto privado (.json) para preenchê-las automaticamente; nunca assuma a letra A.`);if($('distribution').value==='individual'&&project.vCount<2)throw Error('Informe a quantidade de versões desejadas.');project={...project,id:makeId(),versions:generateVersions(project)};const saved=registerForCorrection(project);persist();renderVersions();setTab('versoes');notify(`Geradas ${project.versions.length} versões. ${projectSaveStatus(saved)}`)}));
+function renderVersions(){const list=$('versionList');$('versionsCount').textContent=`${project.versions?.length||0} modelos`;list.innerHTML='';if(!project.versions?.length){list.classList.add('empty');list.textContent='Gere uma avaliação para visualizar suas versões.';return;}list.classList.remove('empty');for(const v of project.versions){const box=document.createElement('div');box.className='version-card';box.innerHTML=`<h3>Modelo ${escapeHTML(v.id)}</h3><small>${v.questions.length} questões · ${ALPHABET[project.aCount-1]} é a última alternativa</small><div class="tools"><button class="btn secondary" data-pdf="${v.id}">PDF 2 colunas</button><button class="btn secondary" data-docx="${v.id}">Word 2 colunas</button><button class="btn secondary" data-gabarito="${v.id}">Gabarito PDF</button></div>`;list.append(box);}}
 $('versionList').addEventListener('click',handle(async e=>{const id=e.target.dataset.pdf||e.target.dataset.docx;if(!id)return;const v=project.versions.find(v=>v.id===id),kind=e.target.dataset.pdf?'pdf':'docx';if(!v)throw Error('Versão não encontrada');e.target.disabled=true;notify(`Preparando Modelo ${v.id}...`);try{const blob=kind==='pdf'?await makePdf(project,v):await makeDocx(project,v);downloadBlob(blob,`Prova_${v.id}.${kind}`)}finally{e.target.disabled=false}}));
 $('allPdf').addEventListener('click',handle(async()=>{if(!project.versions?.length)throw Error('Gere as versões antes');notify('Criando PDFs em lote; não feche a página.');const zip=await makeBatch(project,'pdf',(n,total)=>{if(n%5===0||n===total)notify(`PDFs gerados: ${n}/${total}`)});downloadBlob(zip,'ProvaQR_PDFs.zip')}));
 $('allGabaritos').addEventListener('click',handle(async()=>{
@@ -107,14 +228,15 @@ $('versionList').addEventListener('click',handle(async e=>{
 $('allDocx').addEventListener('click',handle(async()=>{if(!project.versions?.length)throw Error('Gere as versões antes');notify('Criando documentos Word em lote...');const zip=await makeBatch(project,'docx',(n,total)=>{if(n%5===0||n===total)notify(`DOCX gerados: ${n}/${total}`)});downloadBlob(zip,'ProvaQR_Word.zip')}));
 $('saveProject').addEventListener('click',()=>downloadBlob(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'Projeto_Privado_ProvaQR.json'));
 async function importProject(file){
+  await cloudSessionReady;
   const raw=JSON.parse(await file.text());
   if(!raw?.id||!Array.isArray(raw.questions)||!Array.isArray(raw.versions))throw Error('Arquivo de projeto inválido');
   project=raw;
   project.examValue=normalizeExamValue(project);
   project.questions=project.questions.map(q=>({...q,answer:normalizeAnswer(q.answer,project.aCount)}));
-  persist();reflect();resetQrEntry();
+  const saved=registerForCorrection(project);persist();reflect();resetQrEntry();
   const valid=countValidAnswers(project.questions,project.aCount);
-  notify(`Projeto carregado: ${project.questions.length} questões, ${valid} respostas preenchidas automaticamente. Não é preciso marcá-las na tela Criar.`);
+  notify(`Projeto carregado: ${project.questions.length} questões, ${valid} respostas preenchidas automaticamente. Não é preciso marcá-las na tela Criar. ${projectSaveStatus(saved)||''}`);
 }
 for(const id of ['importProject','importPhoneProject','importCreateProject'])$(id).addEventListener('change',handle(async e=>{const file=e.target.files[0];if(file)await importProject(file);e.target.value=''}));
 $('applyPrivateKey').addEventListener('change',handle(async e=>{
@@ -139,7 +261,7 @@ $('applyPrivateKey').addEventListener('change',handle(async e=>{
       }
     }
     project.questions=merged;
-    persist();reflect();
+    registerForCorrection(project);persist();reflect();
     const after=countValidAnswers(project.questions,project.aCount);
     notify(`Gabarito aplicado automaticamente: ${after}/${project.questions.length} respostas definidas (${Math.max(0,after-before)} novas).${versionsUnmatched?' Confira versões com alternativas não reconhecidas.':''}`);
   }finally{e.target.value='';}
@@ -224,26 +346,30 @@ async function decodeQrFromCard(frame,foundMarkers,detector){
   }:null};
 }
 
-function validateQr(text){
-  const obj=parsePayload(text);
-  if(!obj)throw Error('QR não pertence ao ProvaQR.');
-  if(!project.versions?.length)throw Error('Importe antes o projeto privado (.json).');
-  if(obj.examId!==project.id)throw Error('QR de outra avaliação: importe o projeto usado na impressão.');
-  if(obj.qCount!==project.qCount||obj.aCount!==project.aCount)throw Error('O QR não corresponde à estrutura das questões importadas.');
-  const version=project.versions.find(x=>x.id===obj.version);
-  if(!version)throw Error(`Modelo ${obj.version} não encontrado no projeto privado.`);
-  return version;
+async function matchQr(text){
+  const owner=cloudUser?.id;
+  let match=resolveProjectQr(text,readProjects(owner));
+  if(!match&&owner){
+    await refreshProjectLibrary();
+    if(owner!==cloudUser?.id)return null;
+    match=resolveProjectQr(text,readProjects(owner));
+  }
+  return match;
 }
-function selectVersion(version,fromQr,answers=null,uncertain=null,statuses=null){
+function selectVersion({project:assessment,version},fromQr,answers=null,uncertain=null,statuses=null){
   stopQrCamera();
   entry.version=version;
+  entry.project={...assessment};
+  $('scanExamValue').value=normalizeExamValue(assessment);
   entry.answers=answers||Array(version.questions.length).fill(null);
   entry.uncertain=uncertain||Array(version.questions.length).fill(false);
   entry.statuses=statuses||Array(version.questions.length).fill('manual');
   entry.source=answers?'camera':'manual';
+  $('scanProject').value=assessment.id;
+  renderCorrectionVersions();
   $('scanVersion').value=version.id;
   $('entryModelTitle').textContent=`Modelo ${version.id}`;
-  $('entryExamTitle').textContent=project.title;
+  $('entryExamTitle').textContent=assessment.title;
   $('entryCard').hidden=false;
   // Nome é opcional, pois o cartão não codifica a identidade do aluno.
   $('studentName').value='';
@@ -289,7 +415,6 @@ async function openAndroidCamera(){
 }
 async function startQrCamera(){
   if(qrCamera.active)return;
-  if(!project.versions?.length){qrMessage('Primeiro importe o arquivo privado (.json) dos gabaritos.');return;}
   if(!window.isSecureContext){qrMessage('A câmera exige conexão segura (HTTPS). Abra https://roberto-bio.github.io/Atividade_Cod/ diretamente no Chrome.');return;}
   if(!navigator.mediaDevices?.getUserMedia){qrMessage('Este navegador não disponibilizou acesso à câmera. Abra o endereço diretamente no Chrome atualizado, fora de navegadores internos.');return;}
   let stage='capture';
@@ -346,16 +471,27 @@ async function scanCameraFrame(now){
       $('qrReaderInfo').textContent=`Motor 4.6 · Câmera ${canvas.width}×${canvas.height} · jsQR ${typeof window.jsQR==='function'?'OK':'AUSENTE'} · Nativo ${qrCamera.detector?'OK':'indisponível'} · Análises: ${qrCamera.framesRead} · QR: ${qrCamera.qrMatch?'identificado':'ainda não identificado'}`;
     }
     if(qr){
-      const version=validateQr(qr.data);
-      if(qrCamera.qrMatch?.id!==version.id){qrCamera.stableCount=0;qrCamera.lastSignature='';qrCamera.readings=[];}
-      qrCamera.qrMatch=version;qrCamera.qrSeenAt=performance.now();
+      await cloudSessionReady;
+      if(!qrCamera.active)return;
+      const previous=qrCamera.qrMatch;
+      qrCamera.qrMatch=null;
+      const match=await matchQr(qr.data);
+      if(!qrCamera.active)return;
+      if(!match||previous?.project.id!==match.project.id||previous?.version.id!==match.version.id){
+        qrCamera.stableCount=0;qrCamera.lastSignature='';qrCamera.readings=[];
+      }
+      if(!match){
+        qrMessage('Avaliação fora dos três projetos disponíveis. Confira a conta do professor ou restaure o JSON de backup.');
+        return;
+      }
+      qrCamera.qrMatch=match;qrCamera.qrSeenAt=performance.now();
     }
     if(!qrCamera.qrMatch){
       qrMessage('Procurando QR Code. Aproxime o celular por um instante; depois mostre o quadro de respostas completo.');
       qrCamera.stableCount=0;
       return;
     }
-    const version=qrCamera.qrMatch;
+    const {project:assessment,version}=qrCamera.qrMatch;
     // Expira a versão guardada depois de 30 segundos sem nenhuma nova leitura.
     // Assim evitamos usar uma prova anterior por engano.
     if(performance.now()-qrCamera.qrSeenAt>30000){
@@ -377,7 +513,7 @@ async function scanCameraFrame(now){
       return;
     }
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-    const result=readCardAnswers(pixels,markers,project.qCount,project.aCount);
+    const result=readCardAnswers(pixels,markers,assessment.qCount,assessment.aCount);
     const currentTime=performance.now();
     // As leituras da mesma prova podem variar por foco, sombra e movimento.
     // Somamos as últimas quatro em uma janela curta e votamos por questão.
@@ -390,12 +526,12 @@ async function scanCameraFrame(now){
     // Somente falhas da câmera exigem nova leitura. Branco e duas marcas
     // são respostas INVÁLIDAS, contabilizadas automaticamente como erro.
     if(merged.frames>=2&&merged.uncertain===0){
-      selectVersion(version,true,merged.answers,merged.scores.map(()=>false),merged.scores.map(s=>s.status));
+      selectVersion(qrCamera.qrMatch,true,merged.answers,merged.scores.map(()=>false),merged.scores.map(s=>s.status));
       notify(`${merged.marked} respostas únicas, ${merged.blankCount} em branco e ${merged.multipleCount} com várias marcações. Nota calculada; salve.`);
       return;
     }
   }catch(e){
-    qrCamera.stableCount=0;
+    qrCamera.qrMatch=null;qrCamera.stableCount=0;qrCamera.readings=[];
     qrMessage(`Diagnóstico da leitura: ${e.message}`);
   }finally{
     qrCamera.busy=false;
@@ -407,7 +543,7 @@ async function testQrEngine(){
   const el=$('qrEngineResult');
   el.textContent='Testando os decodificadores QR sem usar a câmera...';
   const native=await makeDetector();
-  const details=[`jsQR: ${typeof window.jsQR==='function'?'carregado':'NÃO carregou'}`,`BarcodeDetector (QR): ${native?'disponível':'indisponível'}`,`Projeto privado: ${project.versions?.length||0} versões`];
+  const details=[`jsQR: ${typeof window.jsQR==='function'?'carregado':'NÃO carregou'}`,`BarcodeDetector (QR): ${native?'disponível':'indisponível'}`,`Projeto privado: ${readProjects(cloudUser?.id).length} avaliações`];
   if(typeof window.QRCode!=='function'){
     details.push('Gerador QR: não carregado');el.textContent=details.join(' · ');return;
   }
@@ -431,9 +567,10 @@ $('startQrCamera').addEventListener('click',handle(startQrCamera));
 $('stopQrCamera').addEventListener('click',stopQrCamera);
 $('newQr').addEventListener('click',handle(async()=>{resetQrEntry();await startQrCamera();}));
 $('selectVersionManual').addEventListener('click',()=>{
-  const version=project.versions?.find(v=>v.id===$('scanVersion').value);
-  if(!version){notify('Importe o projeto privado antes de escolher um modelo.');return;}
-  selectVersion(version,false);
+  const assessment=readProjects(cloudUser?.id).find(row=>row.project.id===$('scanProject').value)?.project;
+  const version=assessment?.versions.find(v=>v.id===$('scanVersion').value);
+  if(!version){notify('Escolha uma avaliação e um modelo disponíveis.');return;}
+  selectVersion({project:assessment,version},false);
 });
 function renderEntryGrid(){
   const version=entry.version;if(!version)return;
@@ -441,8 +578,8 @@ function renderEntryGrid(){
   for(let i=0;i<version.questions.length;i++){
     const row=document.createElement('div');row.className='quick-row';row.dataset.index=String(i);
     const number=document.createElement('span');number.className='quick-row-number';number.textContent=`Questão ${String(i+1).padStart(2,'0')}`;
-    const letters=document.createElement('div');letters.className='quick-letters';letters.style.setProperty('--choices',String(project.aCount));
-    for(let j=0;j<project.aCount;j++){
+    const letters=document.createElement('div');letters.className='quick-letters';letters.style.setProperty('--choices',String(entry.project.aCount));
+    for(let j=0;j<entry.project.aCount;j++){
       const b=document.createElement('button');b.type='button';b.className='quick-letter';b.dataset.q=String(i);b.dataset.a=String(j);b.textContent=ALPHABET[j];b.setAttribute('aria-label',`Questão ${i+1}: alternativa ${ALPHABET[j]}`);b.setAttribute('aria-pressed','false');letters.append(b);
     }
     const blank=document.createElement('button');blank.type='button';blank.className='quick-blank';blank.dataset.blank=String(i);blank.textContent='Confirmar em branco';blank.title='Use somente se o aluno deixou essa questão sem marcação';
@@ -470,7 +607,7 @@ function updateGradePreview(){
   }
   const marked=entry.answers.filter(a=>a!==null).length;
   const correct=entry.answers.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
-  const maxValue=normalizeExamValue(project),note=fmtPoint(calculateGrade(correct,version.questions.length,maxValue));
+  const maxValue=normalizeExamValue(entry.project),note=fmtPoint(calculateGrade(correct,version.questions.length,maxValue));
   $('entryCount').textContent=`${marked} / ${version.questions.length} marcadas`;
   const pending=entry.uncertain.filter(Boolean).length;
   const blanks=entry.statuses.filter(x=>x==='blank').length;
@@ -499,8 +636,8 @@ $('saveGrade').addEventListener('click',handle(async()=>{
   if(!marked&&entry.source!=='camera'){notify('Marque ao menos uma resposta.');return;}
   if(entry.source!=='camera'&&marked<version.questions.length&&!confirm(`${version.questions.length-marked} questão(ões) estão sem resposta. Salvar mesmo assim?`))return;
   const correct=responses.filter((a,i)=>a!==null&&a===version.questions[i].answer).length;
-  const maxValue=normalizeExamValue(project);
-  const obj={id:newGradeId(),examId:project.id,title:project.title,student:name,version:version.id,correct,total:version.questions.length,score:calculateGrade(correct,version.questions.length,maxValue),maxScore:maxValue,responses,invalidBlank:entry.statuses.filter(x=>x==='blank').length,invalidMultiple:entry.statuses.filter(x=>x==='multiple').length,date:new Date().toISOString()};
+  const maxValue=normalizeExamValue(entry.project);
+  const obj={id:newGradeId(),examId:entry.project.id,title:entry.project.title,student:name,version:version.id,correct,total:version.questions.length,score:calculateGrade(correct,version.questions.length,maxValue),maxScore:maxValue,responses,invalidBlank:entry.statuses.filter(x=>x==='blank').length,invalidMultiple:entry.statuses.filter(x=>x==='multiple').length,date:new Date().toISOString()};
   grades.push(obj);persistGrades();renderGrades();
   if(cloudUser)void syncCloudNow();
   resetQrEntry();
@@ -578,11 +715,13 @@ async function showCloudSession(){
   cloudUser=data.session?.user||null;
   if(cloudRecoveryHint&&cloudUser)cloudRecoveryActive=true;
   cloudUi();
+  restoreProjectLibrary();
   if(cloudRecoveryActive){
     cloudStatus('Link de recuperação reconhecido. Defina sua nova senha abaixo.');
     setTab('resultados');
   }else if(cloudUser){
-    await syncCloudNow();
+    void refreshProjectLibrary(true);
+    void syncCloudNow();
   }else{
     cloudStatus(cloudRecoveryHint?'O link de recuperação expirou ou não pôde ser validado. Solicite um novo e-mail.':'A nuvem está preparada. Entre com a mesma conta no Android e no computador para compartilhar as notas.',cloudRecoveryHint?'error':'neutral');
   }
@@ -597,6 +736,7 @@ $('cloudLogin').addEventListener('click',handle(async()=>{
     if(error)throw error;
     cloudUser=data.user;
     $('cloudPassword').value='';cloudUi();
+    changeProjectAccount();
     if(cloudOwnerOk(cloudUser.id))await syncCloudNow();
   }finally{$('cloudLogin').disabled=false;}
 }));
@@ -609,6 +749,7 @@ $('cloudSignup').addEventListener('click',handle(async()=>{
   $('cloudPassword').value='';
   cloudUser=data.session?.user||null;
   cloudUi();
+  changeProjectAccount();
   if(cloudUser)await syncCloudNow();
   else cloudStatus('Conta solicitada. Confira seu e-mail de confirmação; depois use Entrar.');
 }));
@@ -639,6 +780,7 @@ $('cloudSetPassword').addEventListener('click',handle(async()=>{
     cloudRecoveryActive=false;
     cloudUser=data?.user||cloudUser;
     cloudUi();
+    changeProjectAccount();
     cloudStatus('Senha alterada com sucesso! Você está conectado. Sincronize as notas deste aparelho.','ok');
     notify('Nova senha salva com sucesso.');
     if(cloudUser&&cloudOwnerOk(cloudUser.id))await syncCloudNow();
@@ -647,9 +789,15 @@ $('cloudSetPassword').addEventListener('click',handle(async()=>{
 $('cloudLogout').addEventListener('click',handle(async()=>{
   if(!cloudClient)return;
   const {error}=await cloudClient.auth.signOut();if(error)throw error;
-  cloudUser=null;cloudUi();cloudStatus('Conta desconectada. As notas locais foram preservadas.');
+  cloudUser=null;cloudUi();changeProjectAccount();cloudStatus('Conta desconectada. As notas locais foram preservadas.');
 }));
-$('cloudSyncNow').addEventListener('click',()=>void syncCloudNow());
+$('cloudSyncNow').addEventListener('click',()=>{void syncCloudNow();void refreshProjectLibrary(true);});
+function changeProjectAccount(){
+  stopQrCamera();resetQrEntry();lastProjectSync=0;
+  $('projectCloudStatus').textContent=cloudUser?'Consultando avaliações da conta…':'Usando as avaliações salvas neste navegador sem login.';
+  restoreProjectLibrary();
+  void refreshProjectLibrary(true);
+}
 async function startCloud(){
   if(!isCloudConfigured()){
     cloudUi();cloudStatus('Sincronização ainda não configurada. Suas notas continuam no aparelho; veja as instruções de configuração abaixo.');return;
@@ -668,17 +816,19 @@ async function startCloud(){
         cloudUser=null;
         cloudRecoveryActive=false;
         cloudUi();
+        changeProjectAccount();
       }
     });
     await showCloudSession();
-    window.addEventListener('online',()=>void syncCloudNow());
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)void syncCloudNow();});
-    cloudTimer=setInterval(()=>{if(cloudUser&&!document.hidden)void syncCloudNow();},45000);
+    window.addEventListener('online',()=>{void syncCloudNow();void refreshProjectLibrary(true);});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden){void syncCloudNow();void refreshProjectLibrary(true);}});
+    cloudTimer=setInterval(()=>{if(cloudUser&&!document.hidden){void syncCloudNow();void refreshProjectLibrary();}},45000);
   }catch(err){console.error(err);cloudStatus(`A nuvem não iniciou: ${err.message}`,'error');}
 }
-void startCloud();
+restoreProjectLibrary();
+const cloudSessionReady=startCloud();
 
-reflect();const desiredTab=location.hash.slice(1);
+const desiredTab=location.hash.slice(1);
 // Do not rewrite the fragment before Supabase has exchanged the recovery token.
 if(!cloudAuthCallbackPending){
   if(['criar','versoes','corrigir','resultados'].includes(desiredTab))setTab(desiredTab);

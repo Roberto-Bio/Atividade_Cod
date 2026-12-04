@@ -13,13 +13,13 @@
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
- <script type="module" src="app.js?v=6.9.3"></script>
- <script defer src="./v6-home.js?v=6.9.3"></script>
+ <script type="module" src="app.js?v=6.9.4"></script>
+ <script defer src="./v6-home.js?v=6.9.4"></script>
 </head>
 <body>
-<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">ProvaQR v6.9.3 · Criador por arquivo</span><span>PC + Android</span></div></div></header>
+<header class="site-head"><div class="container mast"><div class="brand"><span class="brand-mark">PQ</span><div><strong>ProvaQR</strong><small>Seu gerador e corretor de provas</small></div></div><div class="head-meta"><span class="pill">ProvaQR v6.9.4 · Criador por arquivo</span><span>PC + Android</span></div></div></header>
 <main class="container">
- <div class="intro"><div><h1>ProvaQR v6.9.3 — Provas por arquivo, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima a avaliação em duas colunas. Os gabaritos com QR Code são gerados à parte, duas vias por folha A4 horizontal. No Android, a câmera lê o QR e as respostas assinaladas.</p></div></div>
+ <div class="intro"><div><h1>ProvaQR v6.9.4 — Provas por arquivo, correção pelo celular.</h1><p>Crie questões, embaralhe versões e imprima a avaliação em duas colunas. Os gabaritos com QR Code são gerados à parte, duas vias por folha A4 horizontal. No Android, a câmera lê o QR e as respostas assinaladas.</p></div></div>
  <nav class="nav" aria-label="Navegação"><button class="tab active" data-tab="criar">1 · Criar</button><button class="tab" data-tab="versoes">2 · Versões e arquivos</button><button class="tab" data-tab="corrigir">3 · Corrigir pelo celular</button><button class="tab" data-tab="resultados">4 · Resultados</button></nav>
  <section id="criar" class="panel active">
   <div class="layout-main">
@@ -43,7 +43,7 @@
     </div>
     <button id="generate" class="btn primary wide">Gerar as versões da atividade</button>
    </div>
-   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os PDFs ou Word em duas colunas, preservando as figuras da atividade ilustrada de 20 questões.</li><li>Imprima os gabaritos com QR Code, duas vias por folha A4 horizontal, e entregue uma via para cada aluno.</li><li>Importe o projeto privado no Android e enquadre somente o gabarito com QR: o código e as bolinhas serão lidos juntos.</li></ol><div class="note"><b>Gabarito independente da prova.</b><p>A prova sai em duas colunas. O gabarito avulso segue o modelo da escola e mantém o QR e as quatro marcas para leitura automática pela câmera.</p></div></aside>
+   <aside class="card instructions"><h3>Como funciona</h3><ol><li>Cadastre ou importe suas questões.</li><li>Defina 20 questões, A–D e 4 modelos (ou 90 individuais).</li><li>Gere os PDFs ou Word em duas colunas, preservando as figuras da atividade ilustrada de 20 questões.</li><li>Imprima os gabaritos com QR Code, duas vias por folha A4 horizontal, e entregue uma via para cada aluno.</li><li>Abra o corretor e enquadre o gabarito. O QR seleciona a avaliação e o modelo automaticamente.</li></ol><div class="note"><b>Gabarito independente da prova.</b><p>A prova sai em duas colunas. O gabarito avulso segue o modelo da escola e mantém o QR e as quatro marcas para leitura automática pela câmera.</p></div></aside>
   </div>
  </section>
  <section id="versoes" class="panel"><div class="card"><div class="section-header"><div><h2>Versões geradas</h2><p class="sub">Cada modelo mantém seu QR Code e suas quatro marcas de leitura. Baixe também os gabaritos avulsos, dois por folha A4 horizontal, seguindo o modelo da escola.</p></div><span class="pill" id="versionsCount">0 versões</span></div>
@@ -63,13 +63,15 @@
          </div>
          <div class="tools qr-tools">
             
-            <label class="btn secondary file-btn">Importar gabaritos (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
+            <label class="btn secondary file-btn">Restaurar backup (.json)<input id="importPhoneProject" type="file" accept=".json" hidden/></label>
          </div>
+         <p id="projectCloudStatus" class="help" role="status">As avaliações geradas ficam disponíveis neste navegador. Entre na conta do professor para sincronizar quando a nuvem estiver ativa.</p>
          <div id="qrReaderInfo" class="help" aria-live="polite">Aguardando a câmera.</div><div id="qrStatus" class="notice" role="status">Abra a câmera e mostre o gabarito completo; não precisa fotografar nem digitar as respostas.</div>
          <details class="qr-manual"><summary>Diagnóstico do leitor QR (sem imprimir nem fotografar)</summary><p class="help">Testa se este celular consegue decodificar um QR gerado pelo próprio ProvaQR. Não altera avaliações.</p><button type="button" id="testQrEngine" class="btn secondary">Testar leitor QR do celular</button><div id="qrEngineResult" class="help" aria-live="polite"></div></details>
          <details class="qr-manual">
            <summary>Leitura automática indisponível? Correção manual de emergência</summary>
            <div class="qr-manual-fields">
+             <label>Avaliação<select id="scanProject"></select></label>
              <label>Modelo da prova<select id="scanVersion"></select></label>
              <button id="selectVersionManual" class="btn secondary" type="button">Usar este modelo</button>
            </div>
@@ -102,9 +104,9 @@
  </section>
  <section id="resultados" class="panel">
   <div class="card cloud-panel">
-    <div class="section-header"><div><h2>Sincronização de resultados</h2><p class="sub">A mesma conta permite ver as notas no Android e no computador.</p></div><span id="cloudBadge" class="pill">Dados locais</span></div>
+    <div class="section-header"><div><h2>Sincronização de resultados</h2><p class="sub">Use a mesma conta no Android e no computador para sincronizar notas e avaliações.</p></div><span id="cloudBadge" class="pill">Dados locais</span></div>
     <p id="cloudStatus" role="status" aria-live="polite" class="notice">Verificando a nuvem...</p>
-    <div id="cloudSetupInfo" class="cloud-setup" hidden><p class="help">Para ativar a sincronização automática, configure o <b>Supabase</b> uma única vez. Siga o arquivo <code>GUIA_NUVEM.md</code> incluído no pacote v5. O GitHub Pages não é um banco de dados.</p></div>
+    <div id="cloudSetupInfo" class="cloud-setup" hidden><p class="help">Para ativar a sincronização automática, configure o <b>Supabase</b> uma única vez. Consulte o README do repositório. O GitHub Pages não é um banco de dados.</p></div>
     <div id="cloudLoginForm" class="cloud-login" hidden>
       <div class="cloud-login-fields"><label>E-mail do professor<input type="email" id="cloudEmail" autocomplete="username" placeholder="seu@email.com"/></label><label>Senha da nuvem<input type="password" id="cloudPassword" autocomplete="current-password" placeholder="Sua senha da nuvem"/></label></div>
       <div class="tools"><button id="cloudLogin" class="btn primary" type="button">Entrar e sincronizar</button><button id="cloudSignup" class="btn secondary" type="button">Criar conta</button><button id="cloudForgotPassword" class="btn secondary" type="button">Esqueci minha senha</button></div>
