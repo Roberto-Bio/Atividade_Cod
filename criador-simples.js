@@ -1,10 +1,10 @@
 // ProvaQR v6 — Fluxo simplificado; usa as funções de versões e cartões do projeto original.
 import {makeId,generateVersions,ALPHABET,escapeXml} from './core.js';
-import {makeGabaritoPdfIndividual,renderGabaritoSingleCanvas} from './gabaritos.js?v=6.8';
-import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.8';
-import {captureOriginalHeader} from './render-documento.js?v=6.4.8';
-import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.8';
-import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.8';
+import {renderCompactOpticalCard} from './gabaritos.js?v=6.9';
+import {preserveOriginalDocxHeader,preservePdfHeaderAsDocx} from './cabecalho-original.js?v=6.9';
+import {captureOriginalHeader} from './render-documento.js?v=6.9';
+import {balancedPrintOrder,mergeDocxCopies,mergePdfCopies} from './lote-impressao.js?v=6.9';
+import {consolidatedAnswerKeys} from './gabaritos-lote.js?v=6.8.1';
 
 const $ = (id)=>document.getElementById(id);
 const safe = (value)=>String(value??'');
@@ -180,7 +180,7 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
    doc.addImage(originalHeader.data,'PNG',14,10,headerW,headerH,undefined,'FAST');
    doc.setFont('helvetica','bold');doc.setFontSize(11);
    doc.text('MODELO '+version.id,196,headerH+15,{align:'right'});
-   if(project.teacher){doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('EDUCADOR(A): '+safe(project.teacher).slice(0,75),14,headerH+15,{maxWidth:140});}
+   // EDUCADOR(A) é preenchido no próprio cabeçalho original antes de renderizar.
    doc.setDrawColor(180);doc.line(14,firstTop-4,196,firstTop-4);
   }else{
    doc.setFont('helvetica','bold');doc.setFontSize(10);
@@ -223,6 +223,13 @@ export async function createExamPdf(project,version,figuresById=new Map(),origin
   }
   y+=4;
  }
+ // Cartão QR compacto após a última questão, na mesma página quando houver espaço.
+ const card=await renderCompactOpticalCard(project,version);
+ const cardW=128,cardH=cardW*702/1068;
+ const roomStart=y+7;
+ const canFit=col===0 && roomStart+cardH<=bottom-4;
+ if(!canFit){doc.addPage();page++;top=24;y=top;drawHeader();}
+ doc.addImage(card,'PNG',41,canFit?roomStart:30,cardW,cardH,undefined,'FAST');
  const copyright='ProvaQR - System developed by José Roberto Amorim - Copyright © 2026.';
  for(let n=1;n<=doc.getNumberOfPages();n++){
   doc.setPage(n);doc.setFont('helvetica','normal');doc.setFontSize(7);
@@ -280,17 +287,13 @@ async function process(){
   const order=balancedPrintOrder(project.versions,totalCopies);
   const distribution=project.versions.map(v=>v.id+': '+order.filter(id=>id===v.id).length).join(' · ');
   status('resultStatus',`Montando as ${totalCopies} atividades em ordem misturada...`);
-  const extraCards=new Map(),extraCardPdf=new Map();
+  const extraCards=new Map();
   for(const version of project.versions){
-   const canvas=await renderGabaritoSingleCanvas(project,version);
-   // Ao anexar ao Word, o copyright vem do rodapé real da página, evitando duplicação.
-   const gctx=canvas.getContext('2d');
-   gctx.fillStyle='#fff';gctx.fillRect(0,1980,canvas.width,105);
-   extraCards.set(version.id,canvas.toDataURL('image/png').split(',')[1]);
-   extraCardPdf.set(version.id,await makeGabaritoPdfIndividual(project,version));
+   const png=await renderCompactOpticalCard(project,version);
+   extraCards.set(version.id,png.split(',')[1]);
   }
   const allExamDocx=await mergeDocxCopies(examDocx,order,extraCards);
-  const allExamPdf=await mergePdfCopies(examPdf,order,extraCardPdf);
+  const allExamPdf=await mergePdfCopies(examPdf,order);
   zip.file('01_ATIVIDADES/Atividades_Turma_'+totalCopies+'.docx',allExamDocx);
   zip.file('01_ATIVIDADES/Atividades_Turma_'+totalCopies+'.pdf',allExamPdf);
   status('resultStatus','Gerando gabaritos na MESMA ordem das atividades...');
